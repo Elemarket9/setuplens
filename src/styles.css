@@ -669,3 +669,40 @@ textarea {
 .live-line-assistant {
   color: #f4f4f5;
 }
+
+.render-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.render-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.render-progress {
+  margin-top: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.render-progress-bar {
+  height: 7px;
+  width: 100%;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.render-progress-fill {
+  height: 100%;
+  background: var(--amber);
+  transition: width 180ms ease;
+}
