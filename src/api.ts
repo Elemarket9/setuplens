@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-const STORAGE_KEY = "setuplens_api_base";
+const STORAGE_KEY = "fixeye_api_base";
 
 /**
  * Resolves the backend origin for REST and WebSocket calls.

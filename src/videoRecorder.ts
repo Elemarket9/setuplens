@@ -172,7 +172,7 @@ export async function renderStoryboardVideo(
     {
       id: "intro",
       kind: "intro",
-      narrationText: `Welcome to SetupLens. Let's set up your ${blueprint.deviceName} in ${blueprint.steps.length} clear steps.${
+      narrationText: `Welcome to FixEye. Let's set up your ${blueprint.deviceName} in ${blueprint.steps.length} clear steps.${
         blueprint.safetyWarnings[0] ? ` Safety first: ${blueprint.safetyWarnings[0]}` : ""
       }`,
       audioBuffer: null,
@@ -396,7 +396,7 @@ function drawIntroScene(
   ctx.fill();
   ctx.fillStyle = "#ffffff";
   ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText("SETUPLENS · GUIDED VIDEO", 98, 96 + slideUp);
+  ctx.fillText("FIXEYE · GUIDED VIDEO", 98, 96 + slideUp);
 
   if (hasAudio) {
     drawAudioWaveBadge(ctx, W - 210, 74, phaseSec);
@@ -485,7 +485,7 @@ function drawStepScene(
   ctx.fillStyle = "#f59e0b";
   ctx.font = '700 13px "JetBrains Mono", monospace';
   ctx.fillText(
-    `SETUPLENS  ·  ${blueprint.deviceName.toUpperCase().slice(0, 38)}  ·  STEP ${step.stepNumber} OF ${totalSteps}`,
+    `FIXEYE  ·  ${blueprint.deviceName.toUpperCase().slice(0, 38)}  ·  STEP ${step.stepNumber} OF ${totalSteps}`,
     44,
     42,
   );
@@ -709,7 +709,7 @@ function drawOutroScene(
   ctx.fillStyle = "#a1a1aa";
   ctx.font = '500 19px "DM Sans", sans-serif';
   ctx.fillText(
-    `All ${blueprint.steps.length} setup steps verified · Powered by SetupLens & Gemini`,
+    `All ${blueprint.steps.length} setup steps verified · Powered by FixEye & Gemini`,
     cx,
     cy + 194,
   );

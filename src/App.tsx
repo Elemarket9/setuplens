@@ -31,7 +31,7 @@ import type {
 import { apiUrl } from "./api";
 import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
-import { SetupLensLiveClient, type LiveTranscriptLine } from "./liveSession";
+import { FixEyeLiveClient, type LiveTranscriptLine } from "./liveSession";
 import { DEVICE_PRESETS } from "./presets";
 import { RepairStudio } from "./RepairStudio";
 import { drawArFrame, renderStoryboardVideo } from "./videoRecorder";
@@ -101,7 +101,7 @@ export function App() {
   const [liveStatus, setLiveStatus] = useState<"closed" | "connecting" | "live">("closed");
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptLine[]>([]);
-  const liveClientRef = useRef<SetupLensLiveClient | null>(null);
+  const liveClientRef = useRef<FixEyeLiveClient | null>(null);
   const transcriptIdRef = useRef(0);
 
   useEffect(() => {
@@ -198,7 +198,7 @@ export function App() {
     }
     setLiveTranscripts([]);
     setAutoScan(false);
-    const client = new SetupLensLiveClient({
+    const client = new FixEyeLiveClient({
       onStatus: (s) => setLiveStatus(s),
       onTranscript: (role, text) => {
         setLiveTranscripts((prev) => {
@@ -577,8 +577,8 @@ export function App() {
             <ScanEye size={19} />
           </div>
           <div>
-            <div className="brand-name">SetupLens</div>
-            <div className="brand-sub">Live AI Setup &amp; Field Repair Copilot</div>
+            <div className="brand-name">FixEye</div>
+            <div className="brand-sub">Compare · Setup · Fix with Live AI</div>
           </div>
         </div>
 
@@ -639,7 +639,7 @@ export function App() {
       {!blueprint ? (
         <main className="intake-container">
           <section className="hero">
-            <div className="mode-tabs" role="tablist" aria-label="SetupLens mode">
+            <div className="mode-tabs" role="tablist" aria-label="FixEye mode">
               <button
                 type="button"
                 role="tab"
@@ -674,7 +674,7 @@ export function App() {
                 <h1>Compare any devices. Buy the right one with confidence.</h1>
                 <p>
                   Snap photos in the shop or type 2–4 models—inverters, ACs, fridges, washers,
-                  phones, or laptops. SetupLens scores value, reliability, 3-year running cost,
+                  phones, or laptops. FixEye scores value, reliability, 3-year running cost,
                   repairability &amp; hidden gotchas, then launches your live setup guide.
                 </p>
               </>
@@ -682,7 +682,7 @@ export function App() {
               <>
                 <h1>Snap the fault. Diagnose safely. Fix it live with AR &amp; voice.</h1>
                 <p>
-                  Point your camera at an error code, blinking LED, or broken appliance. SetupLens
+                  Point your camera at an error code, blinking LED, or broken appliance. FixEye
                   decodes the fault, checks high-voltage safety, lists exact spare parts, and
                   guides your hands step-by-step via live voice + video.
                 </p>
@@ -691,7 +691,7 @@ export function App() {
               <>
                 <h1>Unbox anything. Set it up right the first time.</h1>
                 <p>
-                  Upload a product manual PDF or snap the label on the box. SetupLens turns it into
+                  Upload a product manual PDF or snap the label on the box. FixEye turns it into
                   a live voice + camera walkthrough with real-time AR highlights, safety alerts, and
                   a narrated HD setup video.
                 </p>
@@ -991,7 +991,7 @@ export function App() {
                       line.role === "user" ? "live-line-user" : "live-line-assistant"
                     }
                   >
-                    <strong>{line.role === "user" ? "You:" : "SetupLens:"}</strong> {line.text}
+                    <strong>{line.role === "user" ? "You:" : "FixEye:"}</strong> {line.text}
                   </div>
                 ))}
               </div>
@@ -1092,7 +1092,7 @@ export function App() {
                   <strong style={{ fontSize: "0.9rem" }}>Recorded AR Setup Session</strong>
                   <a
                     href={recordedVideoUrl}
-                    download={`setuplens-${blueprint.model.toLowerCase().replace(/\W+/g, "-")}.webm`}
+                    download={`fixeye-${blueprint.model.toLowerCase().replace(/\W+/g, "-")}.webm`}
                     className="btn btn-secondary btn-sm"
                     style={{ textDecoration: "none" }}
                   >
@@ -1318,7 +1318,7 @@ export function App() {
                   <video src={storyboardUrl} controls className="video-player" />
                   <a
                     href={storyboardUrl}
-                    download={`setuplens-walkthrough-${blueprint.model.toLowerCase().replace(/\W+/g, "-")}.webm`}
+                    download={`fixeye-walkthrough-${blueprint.model.toLowerCase().replace(/\W+/g, "-")}.webm`}
                     className="btn btn-secondary btn-sm"
                     style={{ marginTop: "0.5rem", textDecoration: "none" }}
                   >

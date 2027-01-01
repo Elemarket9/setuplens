@@ -97,7 +97,7 @@ export async function parseManualOrDevice(input: {
   }
 
   parts.push({
-    text: `You are SetupLens, an expert field technician and appliance installation specialist.
+    text: `You are FixEye, an expert field technician and appliance installation specialist.
 Analyze the provided product manual PDF, device/label photo, or device description and produce a clear, safe, actionable first-time setup blueprint.
 Write all instructions in ${language} (keep technical port names like WAN, LAN, AC IN, PV+, HDMI 1 exact).
 ${input.promptText ? `User context / device info: ${input.promptText}` : ""}
@@ -164,7 +164,7 @@ export async function analyzeLiveFrame(input: {
             },
           },
           {
-            text: `You are SetupLens Live Vision Copilot guiding a user hands-free through setting up: ${input.deviceName}.
+            text: `You are FixEye Live Vision Copilot guiding a user hands-free through setting up: ${input.deviceName}.
 Current Step ${input.step.stepNumber}: ${input.step.title}
 Instruction: ${input.step.instruction}
 Target part to locate: ${input.step.targetPart}
@@ -384,7 +384,7 @@ export async function compareDevices(input: {
   }
 
   parts.push({
-    text: `You are SetupLens, an unbiased consumer hardware engineer and field repair specialist helping a buyer choose the best device BEFORE they pay.
+    text: `You are FixEye, an unbiased consumer hardware engineer and field repair specialist helping a buyer choose the best device BEFORE they pay.
 Analyze the uploaded product photos/spec sheets and/or device list below.
 Return a strict JSON comparison report with every human-readable string written naturally in ${lang} (keep enum values like "Easy"/"Moderate"/"Technical" exact).
 
@@ -518,7 +518,7 @@ export async function answerComparisonQuestion(input: {
         role: "user",
         parts: [
           {
-            text: `You are SetupLens, an expert consumer electronics & appliance buying advisor.
+            text: `You are FixEye, an expert consumer electronics & appliance buying advisor.
 Category: ${input.report.category}
 Winner: ${input.report.winnerName} (${input.report.headlineVerdict})
 Compared devices:
@@ -559,7 +559,7 @@ export async function diagnoseAndPlanRepair(input: {
   }
 
   parts.push({
-    text: `You are SetupLens, a master field repair technician and safety-first appliance diagnostics engineer.
+    text: `You are FixEye, a master field repair technician and safety-first appliance diagnostics engineer.
 Analyze the attached photo (if any — error display, blinking LED, leaking hose, tripped breaker, burnt component, or model plate) and the user's fault description below.
 Return a strict JSON diagnostic and repair plan with every human-readable string written clearly in ${lang} (keep enum values exact).
 
@@ -576,7 +576,7 @@ Output requirements:
 - likelyCauses: 3 to 4 ranked causes with likelihoodPercent summing to ~100, concrete howToConfirm check, and diyFixable boolean.
 - partsNeeded: 1 to 4 realistic replacement parts or consumables with exact specOrPartHint to ask for at a local parts shop and estimatedCost.
 - repairVsReplace: honest recommendation ("REPAIR" | "CONSIDER_REPLACE" | "REPLACE"), clear reasoning, estimatedRepairCost, and a replacementQuery string (3 top competing replacement models to compare if replacing).
-- repairSteps: 4 to 7 sequential, visually verifiable SetupStep items ready to run directly inside SetupLens Live AR Camera + Voice Repair mode!`,
+- repairSteps: 4 to 7 sequential, visually verifiable SetupStep items ready to run directly inside FixEye Live AR Camera + Voice Repair mode!`,
   });
 
   const data = await callGemini(TEXT_MODEL(), {

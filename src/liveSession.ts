@@ -68,7 +68,7 @@ function base64ToInt16(b64: string): Int16Array {
  * - Plays incoming 24kHz PCM16 voice responses gaplessly with instant barge-in flush.
  * - Dispatches real-time AR highlights, safety warnings, and step verifications.
  */
-export class SetupLensLiveClient {
+export class FixEyeLiveClient {
   private ws: WebSocket | null = null;
   private micStream: MediaStream | null = null;
   private micCtx: AudioContext | null = null;

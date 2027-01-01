@@ -227,5 +227,5 @@ const port = Number(process.env.PORT || 8787);
 const server = http.createServer(app);
 attachLiveWebSocketServer(server);
 server.listen(port, "0.0.0.0", () => {
-  console.log(`SetupLens server listening on http://127.0.0.1:${port} (WS /api/live ready)`);
+  console.log(`FixEye server listening on http://127.0.0.1:${port} (WS /api/live ready)`);
 });

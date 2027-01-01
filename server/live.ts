@@ -57,7 +57,7 @@ function buildLiveSystemInstruction(blueprint: SetupBlueprint, activeStep: Setup
     ? `Safety Warnings:\n- ${blueprint.safetyWarnings.join("\n- ")}`
     : "";
 
-  return `You are SetupLens Live, a calm, expert field technician guiding a user in real time via live camera video and full-duplex voice.
+  return `You are FixEye Live, a calm, expert field technician guiding a user in real time via live camera video and full-duplex voice.
 ALWAYS speak naturally in ${language} (keep printed hardware port markings like WAN, LAN, AC IN, DC+, HDMI exact).
 Keep spoken replies concise (1-2 short sentences) so the user can work hands-free and interrupt you anytime.
 
