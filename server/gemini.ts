@@ -1,5 +1,9 @@
+import type { ZodType } from "zod";
+import { hazardLevel, stepPassed } from "../shared/safety.js";
+import { blueprintAnswer, comparisonAnswer, diagnosisAnswer, frameAnswer } from "./schemas.js";
 import type {
   ComparisonReport,
+  Evidence,
   FrameAnalysisResult,
   GeneratedStepVisual,
   RepairDiagnosisReport,
@@ -21,6 +25,11 @@ const TEXT_MODEL = () => process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-fl
 const IMAGE_MODEL = () => process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-3.1-flash-image";
 const TTS_MODEL = () => process.env.GEMINI_TTS_MODEL?.trim() || "gemini-3.1-flash-tts-preview";
 
+export const modelNames = () => ({
+  text: TEXT_MODEL(), image: IMAGE_MODEL(), tts: TTS_MODEL(),
+  live: process.env.GEMINI_LIVE_MODEL?.trim() || "gemini-3.1-flash-live-preview",
+});
+
 interface GeminiResponse {
   candidates?: Array<{
     content?: {
@@ -28,6 +37,10 @@ interface GeminiResponse {
         text?: string;
         inlineData?: { mimeType: string; data: string };
       }>;
+    };
+    groundingMetadata?: {
+      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      searchEntryPoint?: { renderedContent?: string };
     };
   }>;
   error?: { message?: string; code?: number };
@@ -50,8 +63,9 @@ async function callGemini(model: string, body: Record<string, unknown>): Promise
         "x-goog-api-key": apiKey(),
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(90_000),
     });
-    const data = (await res.json()) as GeminiResponse;
+    const data = (await res.json().catch(() => ({}))) as GeminiResponse;
     if (res.ok) return data;
 
     const msg = data.error?.message || `Gemini API error (${res.status})`;
@@ -78,6 +92,51 @@ function extractJsonText(data: GeminiResponse): string {
   return text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
 }
 
+/** Reads Gemini's JSON and refuses an answer that doesn't have the promised shape. */
+function readAnswer<T>(data: GeminiResponse, schema: ZodType<T>): T {
+  let json: unknown;
+  try {
+    json = JSON.parse(extractJsonText(data));
+  } catch {
+    throw new Error("Gemini's answer could not be read. Please try again.");
+  }
+  const answer = schema.safeParse(json);
+  if (!answer.success) throw new Error("Gemini's answer was incomplete. Please try again.");
+  return answer.data;
+}
+
+/** Looks the facts up with Google Search. Without results the caller must say the answer is from memory. */
+async function research(question: string): Promise<{ notes: string; evidence: Evidence }> {
+  try {
+    const data = await callGemini(TEXT_MODEL(), {
+      contents: [{ role: "user", parts: [{ text: question }] }],
+      tools: [{ googleSearch: {} }],
+      generationConfig: { temperature: 0.1 },
+    });
+    const candidate = data.candidates?.[0];
+    const found = new Map<string, string>();
+    for (const { web } of candidate?.groundingMetadata?.groundingChunks ?? []) {
+      if (web?.uri && /^https:\/\//i.test(web.uri)) found.set(web.uri, web.title?.trim() || new URL(web.uri).hostname);
+    }
+    const notes = candidate?.content?.parts?.map((p) => p.text ?? "").join("").trim() ?? "";
+    if (notes && found.size > 0) {
+      return {
+        notes: notes.slice(0, 20_000),
+        evidence: {
+          basis: "web",
+          sources: [...found].slice(0, 8).map(([url, title]) => ({ title, url })),
+          searchSuggestionsHtml: candidate?.groundingMetadata?.searchEntryPoint?.renderedContent,
+        },
+      };
+    }
+  } catch (err) {
+    console.warn("Search lookup unavailable:", err instanceof Error ? err.message : err);
+  }
+  return { notes: "", evidence: { basis: "model_memory", sources: [] } };
+}
+
+const NO_PRICES = "Never mention prices, costs, budgets, currencies or value for money.";
+
 export async function parseManualOrDevice(input: {
   promptText?: string;
   fileBase64?: string;
@@ -96,11 +155,19 @@ export async function parseManualOrDevice(input: {
     });
   }
 
+  const fromManual = input.fileMimeType === "application/pdf";
+  const looked = input.fileBase64
+    ? { notes: "", evidence: { basis: fromManual ? "manual" : "photo", sources: [] } as Evidence }
+    : await research(`Find the official manufacturer manual or quick-start guide for: ${input.promptText}.
+List the first-time setup steps, port names, tools and safety warnings it gives. Say clearly what you could not find.`);
+
   parts.push({
     text: `You are FixEye, an expert field technician and appliance installation specialist.
 Analyze the provided product manual PDF, device/label photo, or device description and produce a clear, safe, actionable first-time setup blueprint.
 Write all instructions in ${language} (keep technical port names like WAN, LAN, AC IN, PV+, HDMI 1 exact).
 ${input.promptText ? `User context / device info: ${input.promptText}` : ""}
+${looked.notes ? `Facts found in published sources. Follow them and do not contradict them:\n${looked.notes}` : ""}
+If a detail is not in the material you were given, tell the user to check the device's own manual instead of guessing it.
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -113,6 +180,7 @@ Return ONLY valid JSON matching this exact schema:
   "estimatedMinutes": 10,
   "requiredTools": ["tool 1", "tool 2"],
   "safetyWarnings": ["critical safety warning 1"],
+  "safetyLevel": "SAFE_DIY" for low-voltage plug-in devices | "CAUTION_POWER_OFF" when power, gas or water must be off | "PRO_TECHNICIAN_ONLY" when fixed mains, solar or gas work needs a qualified person,
   "steps": [
     {
       "stepNumber": 1,
@@ -136,11 +204,8 @@ Produce between 4 and 7 concrete, ordered steps. Never invent dangerous electric
     },
   });
 
-  const parsed = JSON.parse(extractJsonText(data)) as SetupBlueprint;
-  if (!parsed.steps || !Array.isArray(parsed.steps) || parsed.steps.length === 0) {
-    throw new Error("Could not extract setup steps from the provided input.");
-  }
-  return parsed;
+  const parsed = readAnswer(data, blueprintAnswer);
+  return { ...parsed, safetyLevel: parsed.safetyLevel ?? "CAUTION_POWER_OFF", evidence: looked.evidence };
 }
 
 export async function analyzeLiveFrame(input: {
@@ -178,8 +243,7 @@ Return ONLY valid JSON matching this schema:
   "status": "in_progress" | "step_complete" | "warning",
   "spokenGuidance": "Concise 1-2 sentence spoken guidance tailored directly to what is visible in the frame.",
   "warning": "Urgent safety or wrong-connection warning if spotted, otherwise null",
-  "confidence": 0.0 to 1.0,
-  "autoAdvance": true only if the visual completion check is clearly satisfied in this frame else false,
+  "confidence": 0.0 to 1.0, how sure you are of this status from what is visible,
   "overlays": [
     {
       "label": "Short port/part label (max 24 chars)",
@@ -200,17 +264,8 @@ Rules for box2d: integers 0..1000 normalized to the image [ymin, xmin, ymax, xma
     },
   });
 
-  const result = JSON.parse(extractJsonText(data)) as FrameAnalysisResult;
-  result.overlays = Array.isArray(result.overlays)
-    ? result.overlays.filter(
-        (o) =>
-          Array.isArray(o.box2d) &&
-          o.box2d.length === 4 &&
-          o.box2d[0] < o.box2d[2] &&
-          o.box2d[1] < o.box2d[3],
-      )
-    : [];
-  return result;
+  const result = readAnswer(data, frameAnswer);
+  return { ...result, autoAdvance: stepPassed(result) };
 }
 
 export async function generateStepVisual(input: {
@@ -365,12 +420,15 @@ export async function synthesizeSpeech(text: string, language = "English"): Prom
 export async function compareDevices(input: {
   promptText?: string;
   userNeeds?: string;
-  budget?: string;
   language?: string;
   files?: Array<{ base64: string; mimeType: string }>;
 }): Promise<ComparisonReport> {
   const lang = input.language?.trim() || "English";
   const parts: Array<Record<string, unknown>> = [];
+  const looked = input.promptText?.trim()
+    ? await research(`Find the manufacturers' published specifications for these devices: ${input.promptText}.
+Cover power, capacity, efficiency, compatibility, warranty length and known reliability problems. ${NO_PRICES}`)
+    : { notes: "", evidence: { basis: "photo", sources: [] } as Evidence };
 
   if (input.files && input.files.length > 0) {
     for (const f of input.files.slice(0, 4)) {
@@ -384,22 +442,23 @@ export async function compareDevices(input: {
   }
 
   parts.push({
-    text: `You are FixEye, an unbiased consumer hardware engineer and field repair specialist helping a buyer choose the best device BEFORE they pay.
+    text: `You are FixEye, an unbiased consumer hardware engineer and field repair specialist helping someone choose between devices on how well they work.
 Analyze the uploaded product photos/spec sheets and/or device list below.
 Return a strict JSON comparison report with every human-readable string written naturally in ${lang} (keep enum values like "Easy"/"Moderate"/"Technical" exact).
 
 Devices to compare: ${input.promptText?.trim() || "Identify the 2-4 products shown in the attached photos/labels."}
-Buyer's needs & environment: ${input.userNeeds?.trim() || "General everyday home/office reliability, value for money, and easy setup."}
-Budget / currency note: ${input.budget?.trim() || "Not specified — give realistic approximate market price ranges."}
+User's needs & environment: ${input.userNeeds?.trim() || "General everyday home/office reliability and easy setup."}
+${looked.notes ? `Specifications found in published sources. Use them and do not contradict them:\n${looked.notes}` : ""}
 
 Rules:
 - Compare 2 to 4 concrete devices. If the user only named 1 device, compare it against its top 2 closest real-world competitors in the same class.
-- Scores MUST be integers from 0 to 100 (overall, value, reliability, efficiency, setupEase, repairability).
-- Include threeYearCostNote estimating 3-year electricity/consumables/maintenance impact in practical terms.
-- Pick ONE clear winnerIndex (0-based) that best fits the buyer's exact needs and explain why in headlineVerdict and spokenSummary (2-3 crisp spoken sentences).
-- Be brutally honest about hiddenGotchas (extra cables/breakers needed, voltage/plug mismatch, expensive consumables, hard-to-find spare parts, or common counterfeit red flags).
+- Scores MUST be integers from 0 to 100 (overall, reliability, efficiency, setupEase, repairability).
+- ${NO_PRICES}
+- Write "Not found" for any specification that is not in the photos or the published sources. Never guess a number.
+- Pick ONE clear winnerIndex (0-based) that best fits the user's exact needs and explain why in headlineVerdict and spokenSummary (2-3 crisp spoken sentences).
+- Be brutally honest about hiddenGotchas (extra cables/breakers needed, voltage/plug mismatch, hard-to-find spare parts, or common counterfeit red flags).
 - Provide 6 to 8 high-signal specMatrix rows comparing concrete real-world specs (each values[] array MUST have the exact same length as devices[]).
-- Provide 3 to 5 practical inShopChecks the buyer should inspect on the box/label/unit before handing over money.`,
+- Provide 3 to 5 practical inShopChecks to make on the box, label or unit.`,
   });
 
   const data = await callGemini(TEXT_MODEL(), {
@@ -411,7 +470,6 @@ Rules:
         type: "OBJECT",
         required: [
           "category",
-          "winnerName",
           "winnerIndex",
           "headlineVerdict",
           "spokenSummary",
@@ -422,7 +480,6 @@ Rules:
         ],
         properties: {
           category: { type: "STRING" },
-          winnerName: { type: "STRING" },
           winnerIndex: { type: "INTEGER" },
           headlineVerdict: { type: "STRING" },
           spokenSummary: { type: "STRING" },
@@ -434,8 +491,6 @@ Rules:
               required: [
                 "name",
                 "brand",
-                "estimatedPriceRange",
-                "threeYearCostNote",
                 "bestFor",
                 "scores",
                 "pros",
@@ -447,14 +502,11 @@ Rules:
               properties: {
                 name: { type: "STRING" },
                 brand: { type: "STRING" },
-                estimatedPriceRange: { type: "STRING" },
-                threeYearCostNote: { type: "STRING" },
                 bestFor: { type: "STRING" },
                 scores: {
                   type: "OBJECT",
                   required: [
                     "overall",
-                    "value",
                     "reliability",
                     "efficiency",
                     "setupEase",
@@ -462,7 +514,6 @@ Rules:
                   ],
                   properties: {
                     overall: { type: "INTEGER" },
-                    value: { type: "INTEGER" },
                     reliability: { type: "INTEGER" },
                     efficiency: { type: "INTEGER" },
                     setupEase: { type: "INTEGER" },
@@ -495,12 +546,11 @@ Rules:
     },
   });
 
-  const text = extractJsonText(data);
-  return JSON.parse(text) as ComparisonReport;
+  return { ...readAnswer(data, comparisonAnswer), evidence: looked.evidence };
 }
 
 export async function answerComparisonQuestion(input: {
-  report: ComparisonReport;
+  report: Omit<ComparisonReport, "evidence">;
   question: string;
   language?: string;
 }): Promise<{ answer: string }> {
@@ -508,7 +558,7 @@ export async function answerComparisonQuestion(input: {
   const deviceSummary = input.report.devices
     .map(
       (d, idx) =>
-        `${idx + 1}. ${d.name} (${d.brand}, ${d.estimatedPriceRange}) — Overall ${d.scores.overall}/100, Repairability ${d.scores.repairability}/100, 3yr Cost: ${d.threeYearCostNote}, Best for: ${d.bestFor}, Power: ${d.powerCompatibility}, Gotchas: ${d.hiddenGotchas.join("; ")}`,
+        `${idx + 1}. ${d.name} (${d.brand}) — Overall ${d.scores.overall}/100, Repairability ${d.scores.repairability}/100, Best for: ${d.bestFor}, Power: ${d.powerCompatibility}, Gotchas: ${d.hiddenGotchas.join("; ")}`,
     )
     .join("\n");
 
@@ -518,15 +568,15 @@ export async function answerComparisonQuestion(input: {
         role: "user",
         parts: [
           {
-            text: `You are FixEye, an expert consumer electronics & appliance buying advisor.
+            text: `You are FixEye, an expert consumer electronics & appliance advisor.
 Category: ${input.report.category}
 Winner: ${input.report.winnerName} (${input.report.headlineVerdict})
 Compared devices:
 ${deviceSummary}
 
-Buyer's follow-up question: ${input.question}
+User's follow-up question: ${input.question}
 
-Answer clearly, practically, and directly in ${lang} in 2–4 short sentences. Give a decisive recommendation with concrete reasoning.`,
+Answer clearly, practically, and directly in ${lang} in 2–4 short sentences. Give concrete reasoning, and say so when you are not sure of a fact. ${NO_PRICES}`,
           },
         ],
       },
@@ -574,8 +624,9 @@ CRITICAL SAFETY RULES:
 
 Output requirements:
 - likelyCauses: 3 to 4 ranked causes with likelihoodPercent summing to ~100, concrete howToConfirm check, and diyFixable boolean.
-- partsNeeded: 1 to 4 realistic replacement parts or consumables with exact specOrPartHint to ask for at a local parts shop and estimatedCost.
-- repairVsReplace: honest recommendation ("REPAIR" | "CONSIDER_REPLACE" | "REPLACE"), clear reasoning, estimatedRepairCost, and a replacementQuery string (3 top competing replacement models to compare if replacing).
+- partsNeeded: 1 to 4 realistic replacement parts or consumables with the specOrPartHint to check on the old part.
+- repairVsReplace: honest recommendation ("REPAIR" | "CONSIDER_REPLACE" | "REPLACE"), clear reasoning, and a replacementQuery string (3 top competing replacement models to compare if replacing).
+- ${NO_PRICES}
 - repairSteps: 4 to 7 sequential, visually verifiable SetupStep items ready to run directly inside FixEye Live AR Camera + Voice Repair mode!`,
   });
 
@@ -634,24 +685,22 @@ Output requirements:
             type: "ARRAY",
             items: {
               type: "OBJECT",
-              required: ["name", "specOrPartHint", "estimatedCost"],
+              required: ["name", "specOrPartHint"],
               properties: {
                 name: { type: "STRING" },
                 specOrPartHint: { type: "STRING" },
-                estimatedCost: { type: "STRING" },
               },
             },
           },
           repairVsReplace: {
             type: "OBJECT",
-            required: ["recommendation", "reasoning", "estimatedRepairCost", "replacementQuery"],
+            required: ["recommendation", "reasoning", "replacementQuery"],
             properties: {
               recommendation: {
                 type: "STRING",
                 enum: ["REPAIR", "CONSIDER_REPLACE", "REPLACE"],
               },
               reasoning: { type: "STRING" },
-              estimatedRepairCost: { type: "STRING" },
               replacementQuery: { type: "STRING" },
             },
           },
@@ -685,6 +734,26 @@ Output requirements:
     },
   });
 
-  const text = extractJsonText(data);
-  return JSON.parse(text) as RepairDiagnosisReport;
+  const report = readAnswer(data, diagnosisAnswer);
+  return gateRepair(report, input, { basis: input.fileBase64 ? "photo" : "model_memory", sources: [] });
+}
+
+/** Dangerous jobs leave the server without any do-it-yourself instructions, whatever Gemini wrote. */
+export function gateRepair(
+  report: Omit<RepairDiagnosisReport, "safetyLevel" | "evidence"> & { safetyLevel?: RepairDiagnosisReport["safetyLevel"] },
+  asked: { deviceName?: string; errorCode?: string; symptom?: string },
+  evidence: Evidence,
+): RepairDiagnosisReport {
+  const topCause = [...report.likelyCauses].sort((a, b) => b.likelihoodPercent - a.likelihoodPercent)[0];
+  const safetyLevel = hazardLevel(report.safetyLevel,
+    asked.deviceName, asked.errorCode, asked.symptom, report.deviceName, topCause?.cause);
+  if (safetyLevel !== "PRO_TECHNICIAN_ONLY") return { ...report, safetyLevel, evidence };
+  return {
+    ...report,
+    safetyLevel,
+    evidence,
+    repairSteps: [],
+    requiredTools: [],
+    likelyCauses: report.likelyCauses.map((cause) => ({ ...cause, howToConfirm: "", diyFixable: false })),
+  };
 }

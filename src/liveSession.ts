@@ -8,7 +8,7 @@ export interface LiveTranscriptLine {
 }
 
 export interface LiveSessionCallbacks {
-  onStatus: (status: "connecting" | "live" | "closed") => void;
+  onStatus: (status: "connecting" | "live" | "reconnecting" | "closed") => void;
   onTranscript: (role: "user" | "assistant", text: string) => void;
   onHighlight: (overlay: ArOverlayBox) => void;
   onStepComplete: (stepNumber: number, note?: string) => void;
@@ -136,6 +136,7 @@ export class FixEyeLiveClient {
     };
 
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
@@ -145,8 +146,12 @@ export class FixEyeLiveClient {
 
       if (msg.type === "ready") {
         this.callbacks.onStatus("live");
-        this.startMicPump();
-        this.startVideoPump(opts.captureFrameBase64);
+        // After a reconnect the microphone and camera are still running.
+        if (!this.micProcessor) this.startMicPump();
+        if (this.videoTimer === null) this.startVideoPump(opts.captureFrameBase64);
+      } else if (msg.type === "reconnecting") {
+        this.flushPlayback();
+        this.callbacks.onStatus("reconnecting");
       } else if (msg.type === "audio" && typeof msg.data === "string") {
         this.enqueuePcmAudio(msg.data, typeof msg.mimeType === "string" ? msg.mimeType : undefined);
       } else if (msg.type === "interrupted") {
@@ -167,6 +172,8 @@ export class FixEyeLiveClient {
     };
 
     ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
       this.cleanupMedia();
       this.callbacks.onStatus("closed");
     };
@@ -174,7 +181,7 @@ export class FixEyeLiveClient {
 
   sendStepChange(step: SetupStep) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "step_change", step }));
+      this.ws.send(JSON.stringify({ type: "step_change", stepNumber: step.stepNumber }));
     }
   }
 

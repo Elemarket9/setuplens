@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { RepairDiagnosisReport, SetupBlueprint } from "../shared/types";
 import { apiUrl, safeReadJson } from "./api";
+import { EvidenceNote } from "./EvidenceNote";
 import { REPAIR_PRESETS } from "./presets";
 
 interface RepairStudioProps {
@@ -89,10 +90,14 @@ export function RepairStudio({
       requiredTools: rep.requiredTools,
       safetyWarnings: [rep.safetyHeadline, ...rep.safetyWarnings],
       steps: rep.repairSteps,
+      safetyLevel: rep.safetyLevel,
+      evidence: rep.evidence,
     };
   }
 
   if (report) {
+    // The server sends no steps for dangerous work, so there is nothing here to start.
+    const canRepair = report.safetyLevel !== "PRO_TECHNICIAN_ONLY" && report.repairSteps.length > 0;
     const safetyTone =
       report.safetyLevel === "PRO_TECHNICIAN_ONLY"
         ? "pro"
@@ -127,7 +132,7 @@ export function RepairStudio({
             <span className="repair-safety-pill">
               {safetyTone === "pro" ? (
                 <>
-                  <ShieldAlert size={15} /> PRO TECHNICIAN RECOMMENDED — HIGH-RISK HAZARD
+                  <ShieldAlert size={15} /> TECHNICIAN ONLY — DANGEROUS FAULT
                 </>
               ) : safetyTone === "caution" ? (
                 <>
@@ -155,14 +160,21 @@ export function RepairStudio({
           )}
 
           <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", marginTop: "1rem" }}>
-            <button
-              type="button"
-              className="btn btn-amber"
-              onClick={() => onLaunchLiveRepair(buildBlueprintFromReport(report))}
-            >
-              <Radio size={15} /> Start Live AR + Voice Guided Repair ({report.repairSteps.length} Steps)
-              <ArrowRight size={15} />
-            </button>
+            {canRepair ? (
+              <button
+                type="button"
+                className="btn btn-amber"
+                onClick={() => onLaunchLiveRepair(buildBlueprintFromReport(report))}
+              >
+                <Radio size={15} /> Start Live AR + Voice Guided Repair ({report.repairSteps.length} Steps)
+                <ArrowRight size={15} />
+              </button>
+            ) : (
+              <strong style={{ alignSelf: "center" }}>
+                Do not open or repair this yourself. Switch it off if that is safe, keep people away, and call a
+                qualified technician. Show them this page.
+              </strong>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -172,6 +184,8 @@ export function RepairStudio({
             </button>
           </div>
         </section>
+
+        <EvidenceNote evidence={report.evidence} />
 
         {/* Ranked Likely Causes */}
         <section className="panel">
@@ -201,9 +215,11 @@ export function RepairStudio({
                     }}
                   />
                 </div>
-                <div style={{ fontSize: "0.86rem", color: "var(--ink-muted)" }}>
-                  <strong>Quick test:</strong> {c.howToConfirm}
-                </div>
+                {c.howToConfirm && (
+                  <div style={{ fontSize: "0.86rem", color: "var(--ink-muted)" }}>
+                    <strong>Quick test:</strong> {c.howToConfirm}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -234,9 +250,6 @@ export function RepairStudio({
                       Ask shop for: {part.specOrPartHint}
                     </div>
                   </div>
-                  <span className="mono" style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--emerald-ink)", whiteSpace: "nowrap" }}>
-                    {part.estimatedCost}
-                  </span>
                 </div>
               ))}
             </div>
@@ -259,9 +272,6 @@ export function RepairStudio({
                     : "✕ Replace Recommended"}
               </span>
             </div>
-            <div className="mono" style={{ fontSize: "0.86rem", fontWeight: 700 }}>
-              Est. repair cost: {report.repairVsReplace.estimatedRepairCost}
-            </div>
             <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--ink-muted)" }}>
               {report.repairVsReplace.reasoning}
             </p>
@@ -273,13 +283,15 @@ export function RepairStudio({
               >
                 <Scale size={14} /> Compare Replacements Instead
               </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onLaunchLiveRepair(buildBlueprintFromReport(report))}
-              >
-                <CheckCircle2 size={14} /> Open Repair Steps
-              </button>
+              {canRepair && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onLaunchLiveRepair(buildBlueprintFromReport(report))}
+                >
+                  <CheckCircle2 size={14} /> Open Repair Steps
+                </button>
+              )}
             </div>
           </section>
         </div>
