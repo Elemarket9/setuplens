@@ -43,3 +43,42 @@ export interface GeneratedStepVisual {
   imageDataUrl: string;
   caption: string;
 }
+
+export interface DeviceScoreBreakdown {
+  overall: number;
+  value: number;
+  reliability: number;
+  efficiency: number;
+  setupEase: number;
+}
+
+export interface ComparedDevice {
+  name: string;
+  brand: string;
+  estimatedPriceRange: string;
+  bestFor: string;
+  scores: DeviceScoreBreakdown;
+  pros: string[];
+  cons: string[];
+  hiddenGotchas: string[];
+  setupDifficulty: "Easy" | "Moderate" | "Technical";
+  powerCompatibility: string;
+}
+
+export interface ComparisonSpecRow {
+  feature: string;
+  values: string[];
+  winnerIndex: number | null;
+}
+
+export interface ComparisonReport {
+  category: string;
+  winnerName: string;
+  winnerIndex: number;
+  headlineVerdict: string;
+  spokenSummary: string;
+  runnerUpNote: string;
+  devices: ComparedDevice[];
+  specMatrix: ComparisonSpecRow[];
+  inShopChecks: string[];
+}

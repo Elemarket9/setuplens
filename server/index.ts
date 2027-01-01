@@ -6,12 +6,14 @@ import path from "node:path";
 import multer from "multer";
 import {
   analyzeLiveFrame,
+  answerComparisonQuestion,
+  compareDevices,
   generateStepVisual,
   parseManualOrDevice,
   synthesizeSpeech,
 } from "./gemini.js";
 import { attachLiveWebSocketServer } from "./live.js";
-import type { SetupStep } from "../shared/types.js";
+import type { ComparisonReport, SetupStep } from "../shared/types.js";
 
 const app = express();
 const upload = multer({
@@ -125,6 +127,59 @@ app.post("/api/voice/speak", async (req, res) => {
     res.json(audio);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Voice synthesis failed.";
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post("/api/compare", upload.array("files", 4), async (req, res) => {
+  try {
+    const promptText = typeof req.body?.promptText === "string" ? req.body.promptText : "";
+    const userNeeds = typeof req.body?.userNeeds === "string" ? req.body.userNeeds : "";
+    const budget = typeof req.body?.budget === "string" ? req.body.budget : "";
+    const language = typeof req.body?.language === "string" ? req.body.language : "English";
+    const uploadedFiles = (req.files as Express.Multer.File[] | undefined) ?? [];
+
+    if (!promptText.trim() && uploadedFiles.length === 0) {
+      res.status(400).json({ error: "Enter 2+ devices to compare or attach product photos / spec sheets." });
+      return;
+    }
+
+    const report = await compareDevices({
+      promptText,
+      userNeeds,
+      budget,
+      language,
+      files: uploadedFiles.map((f) => ({
+        base64: f.buffer.toString("base64"),
+        mimeType: f.mimetype || "image/jpeg",
+      })),
+    });
+    res.json(report);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Device comparison failed.";
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post("/api/compare/ask", async (req, res) => {
+  try {
+    const { report, question, language } = req.body as {
+      report?: ComparisonReport;
+      question?: string;
+      language?: string;
+    };
+    if (!report || !question?.trim()) {
+      res.status(400).json({ error: "report and question are required." });
+      return;
+    }
+    const result = await answerComparisonQuestion({
+      report,
+      question: question.trim(),
+      language,
+    });
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Follow-up answer failed.";
     res.status(500).json({ error: message });
   }
 });

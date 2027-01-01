@@ -1,4 +1,5 @@
 import type {
+  ComparisonReport,
   FrameAnalysisResult,
   GeneratedStepVisual,
   SetupBlueprint,
@@ -340,4 +341,169 @@ export async function synthesizeSpeech(text: string, language = "English"): Prom
     return { audioDataUrl: `data:audio/wav;base64,${wavB64}` };
   }
   return { audioDataUrl: `data:${mime};base64,${audioPart.inlineData.data}` };
+}
+
+export async function compareDevices(input: {
+  promptText?: string;
+  userNeeds?: string;
+  budget?: string;
+  language?: string;
+  files?: Array<{ base64: string; mimeType: string }>;
+}): Promise<ComparisonReport> {
+  const lang = input.language?.trim() || "English";
+  const parts: Array<Record<string, unknown>> = [];
+
+  if (input.files && input.files.length > 0) {
+    for (const f of input.files.slice(0, 4)) {
+      parts.push({
+        inlineData: {
+          mimeType: f.mimeType,
+          data: f.base64,
+        },
+      });
+    }
+  }
+
+  parts.push({
+    text: `You are SetupLens, an unbiased consumer hardware engineer and field repair specialist helping a buyer choose the best device BEFORE they pay.
+Analyze the uploaded product photos/spec sheets and/or device list below.
+Return a strict JSON comparison report with every human-readable string written naturally in ${lang} (keep enum values like "Easy"/"Moderate"/"Technical" exact).
+
+Devices to compare: ${input.promptText?.trim() || "Identify the 2-4 products shown in the attached photos/labels."}
+Buyer's needs & environment: ${input.userNeeds?.trim() || "General everyday home/office reliability, value for money, and easy setup."}
+Budget / currency note: ${input.budget?.trim() || "Not specified — give realistic approximate market price ranges."}
+
+Rules:
+- Compare 2 to 4 concrete devices. If the user only named 1 device, compare it against its top 2 closest real-world competitors in the same class.
+- Scores MUST be integers from 0 to 100 (overall, value, reliability, efficiency, setupEase).
+- Pick ONE clear winnerIndex (0-based) that best fits the buyer's exact needs and explain why in headlineVerdict and spokenSummary (2-3 crisp spoken sentences).
+- Be brutally honest about hiddenGotchas (extra cables/breakers needed, voltage/plug mismatch, expensive consumables, hard-to-find spare parts, or common counterfeit red flags).
+- Provide 6 to 8 high-signal specMatrix rows comparing concrete real-world specs (each values[] array MUST have the exact same length as devices[]).
+- Provide 3 to 5 practical inShopChecks the buyer should inspect on the box/label/unit before handing over money.`,
+  });
+
+  const data = await callGemini(TEXT_MODEL(), {
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: 0.25,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        required: [
+          "category",
+          "winnerName",
+          "winnerIndex",
+          "headlineVerdict",
+          "spokenSummary",
+          "runnerUpNote",
+          "devices",
+          "specMatrix",
+          "inShopChecks",
+        ],
+        properties: {
+          category: { type: "STRING" },
+          winnerName: { type: "STRING" },
+          winnerIndex: { type: "INTEGER" },
+          headlineVerdict: { type: "STRING" },
+          spokenSummary: { type: "STRING" },
+          runnerUpNote: { type: "STRING" },
+          devices: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              required: [
+                "name",
+                "brand",
+                "estimatedPriceRange",
+                "bestFor",
+                "scores",
+                "pros",
+                "cons",
+                "hiddenGotchas",
+                "setupDifficulty",
+                "powerCompatibility",
+              ],
+              properties: {
+                name: { type: "STRING" },
+                brand: { type: "STRING" },
+                estimatedPriceRange: { type: "STRING" },
+                bestFor: { type: "STRING" },
+                scores: {
+                  type: "OBJECT",
+                  required: ["overall", "value", "reliability", "efficiency", "setupEase"],
+                  properties: {
+                    overall: { type: "INTEGER" },
+                    value: { type: "INTEGER" },
+                    reliability: { type: "INTEGER" },
+                    efficiency: { type: "INTEGER" },
+                    setupEase: { type: "INTEGER" },
+                  },
+                },
+                pros: { type: "ARRAY", items: { type: "STRING" } },
+                cons: { type: "ARRAY", items: { type: "STRING" } },
+                hiddenGotchas: { type: "ARRAY", items: { type: "STRING" } },
+                setupDifficulty: { type: "STRING", enum: ["Easy", "Moderate", "Technical"] },
+                powerCompatibility: { type: "STRING" },
+              },
+            },
+          },
+          specMatrix: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              required: ["feature", "values", "winnerIndex"],
+              properties: {
+                feature: { type: "STRING" },
+                values: { type: "ARRAY", items: { type: "STRING" } },
+                winnerIndex: { type: "INTEGER", nullable: true },
+              },
+            },
+          },
+          inShopChecks: { type: "ARRAY", items: { type: "STRING" } },
+        },
+      },
+    },
+  });
+
+  const text = extractJsonText(data);
+  return JSON.parse(text) as ComparisonReport;
+}
+
+export async function answerComparisonQuestion(input: {
+  report: ComparisonReport;
+  question: string;
+  language?: string;
+}): Promise<{ answer: string }> {
+  const lang = input.language?.trim() || "English";
+  const deviceSummary = input.report.devices
+    .map(
+      (d, idx) =>
+        `${idx + 1}. ${d.name} (${d.brand}, ${d.estimatedPriceRange}) — Overall ${d.scores.overall}/100, Best for: ${d.bestFor}, Power: ${d.powerCompatibility}, Gotchas: ${d.hiddenGotchas.join("; ")}`,
+    )
+    .join("\n");
+
+  const data = await callGemini(TEXT_MODEL(), {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            text: `You are SetupLens, an expert consumer electronics & appliance buying advisor.
+Category: ${input.report.category}
+Winner: ${input.report.winnerName} (${input.report.headlineVerdict})
+Compared devices:
+${deviceSummary}
+
+Buyer's follow-up question: ${input.question}
+
+Answer clearly, practically, and directly in ${lang} in 2–4 short sentences. Give a decisive recommendation with concrete reasoning.`,
+          },
+        ],
+      },
+    ],
+    generationConfig: { temperature: 0.3, maxOutputTokens: 1200 },
+  });
+
+  const answer = extractJsonText(data);
+  return { answer };
 }

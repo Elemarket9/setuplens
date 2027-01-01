@@ -14,6 +14,7 @@ import {
   Mic,
   MicOff,
   Radio,
+  Scale,
   ScanEye,
   Sparkles,
   Square,
@@ -26,6 +27,7 @@ import type {
   GeneratedStepVisual,
   SetupBlueprint,
 } from "../shared/types";
+import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { SetupLensLiveClient, type LiveTranscriptLine } from "./liveSession";
 import { DEVICE_PRESETS } from "./presets";
@@ -45,6 +47,9 @@ export function App() {
     selectedLanguage === "__custom__"
       ? customLanguage.trim() || "English"
       : selectedLanguage;
+
+  // Top-level mode: Compare & Buy vs Unbox & Setup
+  const [appMode, setAppMode] = useState<"compare" | "setup">("compare");
 
   // Intake state
   const [promptText, setPromptText] = useState("");
@@ -612,90 +617,138 @@ export function App() {
       {!blueprint ? (
         <main className="intake-container">
           <section className="hero">
-            <h1>Unbox anything. Set it up right the first time.</h1>
-            <p>
-              Upload a product manual PDF or snap the label on the box. SetupLens turns it into a
-              live camera walkthrough with real-time AR port highlights, spoken guidance, safety
-              alerts, and a recorded setup video.
-            </p>
-          </section>
-
-          <form className="intake-card" onSubmit={(e) => void handleParse(e)}>
-            <label className={`upload-zone ${manualFile ? "has-file" : ""}`}>
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                hidden
-                onChange={(e) => setManualFile(e.target.files?.[0] ?? null)}
-              />
-              <FileText size={28} color={manualFile ? "#059669" : "#d97706"} />
-              <strong>
-                {manualFile
-                  ? `Attached: ${manualFile.name}`
-                  : "Drop a PDF manual or photo of the product / model sticker"}
-              </strong>
-              <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-                PDF up to 18 MB, or JPEG/PNG photo of the back panel or box
-              </span>
-            </label>
-
-            <label className="field-label" htmlFor="device-input">
-              Or describe the device / model number
-            </label>
-            <input
-              id="device-input"
-              className="text-input"
-              placeholder="e.g. Growatt 5kW Hybrid Inverter, TP-Link AX55 Router, LG Front-Load Washer..."
-              value={promptText}
-              onChange={(e) => setPromptText(e.target.value)}
-            />
-
-            {error && (
-              <div className="notice error" role="alert">
-                {error}
-              </div>
-            )}
-
-            <div className="intake-actions">
-              <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-                Powered by <span className="mono">{health?.models.text ?? "gemini-3.5-flash"}</span> +{" "}
-                <span className="mono">{health?.models.image ?? "gemini-3.1-flash-image"}</span>
-              </span>
-              <button type="submit" className="btn btn-primary" disabled={parsing}>
-                {parsing ? (
-                  <>
-                    <Loader2 size={16} className="spin" /> Building Setup Guide…
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={16} /> Build Live Setup Guide
-                  </>
-                )}
+            <div className="mode-tabs" role="tablist" aria-label="SetupLens mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={appMode === "compare"}
+                className={`mode-tab ${appMode === "compare" ? "active" : ""}`}
+                onClick={() => setAppMode("compare")}
+              >
+                <Scale size={16} /> Compare &amp; Buy
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={appMode === "setup"}
+                className={`mode-tab ${appMode === "setup" ? "active" : ""}`}
+                onClick={() => setAppMode("setup")}
+              >
+                <Wrench size={16} /> Unbox &amp; Setup
               </button>
             </div>
-          </form>
 
-          <section className="presets-section">
-            <div className="presets-title">Or try an instant hardware setup demo</div>
-            <div className="preset-grid">
-              {DEVICE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="preset-btn"
-                  disabled={parsing}
-                  onClick={() => {
-                    setPromptText(preset.name);
-                    void handleParse(undefined, preset.promptText);
-                  }}
-                >
-                  <span className="preset-cat">{preset.category}</span>
-                  <span className="preset-name">{preset.name}</span>
-                  <span className="preset-desc">{preset.description}</span>
-                </button>
-              ))}
-            </div>
+            {appMode === "compare" ? (
+              <>
+                <h1>Compare any devices. Buy the right one with confidence.</h1>
+                <p>
+                  Snap photos in the shop or type 2–4 models—inverters, ACs, washers, phones, TVs,
+                  or appliances. SetupLens scores value, reliability, power efficiency &amp; hidden
+                  gotchas, then launches your live setup guide once you buy.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1>Unbox anything. Set it up right the first time.</h1>
+                <p>
+                  Upload a product manual PDF or snap the label on the box. SetupLens turns it into
+                  a live voice + camera walkthrough with real-time AR highlights, safety alerts, and
+                  a narrated HD setup video.
+                </p>
+              </>
+            )}
           </section>
+
+          {appMode === "compare" ? (
+            <CompareStudio
+              language={language}
+              onSpeakText={(txt) => void speakText(txt)}
+              onStartSetupForDevice={(devicePrompt) => {
+                setAppMode("setup");
+                setPromptText(devicePrompt);
+                void handleParse(undefined, devicePrompt);
+              }}
+            />
+          ) : (
+            <>
+              <form className="intake-card" onSubmit={(e) => void handleParse(e)}>
+                <label className={`upload-zone ${manualFile ? "has-file" : ""}`}>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    hidden
+                    onChange={(e) => setManualFile(e.target.files?.[0] ?? null)}
+                  />
+                  <FileText size={28} color={manualFile ? "#059669" : "#d97706"} />
+                  <strong>
+                    {manualFile
+                      ? `Attached: ${manualFile.name}`
+                      : "Drop a PDF manual or photo of the product / model sticker"}
+                  </strong>
+                  <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                    PDF up to 18 MB, or JPEG/PNG photo of the back panel or box
+                  </span>
+                </label>
+
+                <label className="field-label" htmlFor="device-input">
+                  Or describe the device / model number
+                </label>
+                <input
+                  id="device-input"
+                  className="text-input"
+                  placeholder="e.g. Growatt 5kW Hybrid Inverter, LG Front-Load Washer, Midea 1.5HP AC..."
+                  value={promptText}
+                  onChange={(e) => setPromptText(e.target.value)}
+                />
+
+                {error && (
+                  <div className="notice error" role="alert">
+                    {error}
+                  </div>
+                )}
+
+                <div className="intake-actions">
+                  <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                    Powered by <span className="mono">{health?.models.text ?? "gemini-3.5-flash"}</span> +{" "}
+                    <span className="mono">{health?.models.live ?? "gemini-3.1-flash-live-preview"}</span>
+                  </span>
+                  <button type="submit" className="btn btn-primary" disabled={parsing}>
+                    {parsing ? (
+                      <>
+                        <Loader2 size={16} className="spin" /> Building Setup Guide…
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={16} /> Build Live Setup Guide
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              <section className="presets-section">
+                <div className="presets-title">Or try an instant hardware setup demo</div>
+                <div className="preset-grid">
+                  {DEVICE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="preset-btn"
+                      disabled={parsing}
+                      onClick={() => {
+                        setPromptText(preset.name);
+                        void handleParse(undefined, preset.promptText);
+                      }}
+                    >
+                      <span className="preset-cat">{preset.category}</span>
+                      <span className="preset-name">{preset.name}</span>
+                      <span className="preset-desc">{preset.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
         </main>
       ) : (
         <main className="workspace">
