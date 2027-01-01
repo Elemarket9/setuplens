@@ -33,6 +33,7 @@ import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { FixEyeLiveClient, type LiveTranscriptLine } from "./liveSession";
 import { DEVICE_PRESETS } from "./presets";
+import { EvidenceNote } from "./EvidenceNote";
 import { RepairStudio } from "./RepairStudio";
 import { drawArFrame, renderStoryboardVideo } from "./videoRecorder";
 
@@ -51,7 +52,7 @@ export function App() {
       ? customLanguage.trim() || "English"
       : selectedLanguage;
 
-  // Top-level mode: Compare & Buy vs Unbox & Setup vs Diagnose & Fix
+  // Top-level mode: Compare Devices vs Unbox & Setup vs Diagnose & Fix
   const [appMode, setAppMode] = useState<"compare" | "setup" | "repair">("compare");
   const [compareInitialPrompt, setCompareInitialPrompt] = useState("");
 
@@ -66,6 +67,7 @@ export function App() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Record<number, boolean>>({});
   const [analysis, setAnalysis] = useState<FrameAnalysisResult | null>(null);
+  const [powerConfirmed, setPowerConfirmed] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [autoScan, setAutoScan] = useState(false);
   const [question, setQuestion] = useState("");
@@ -98,7 +100,7 @@ export function App() {
   const [storyboardUrl, setStoryboardUrl] = useState<string | null>(null);
 
   // Bidirectional Gemini Live Voice + Video streaming state
-  const [liveStatus, setLiveStatus] = useState<"closed" | "connecting" | "live">("closed");
+  const [liveStatus, setLiveStatus] = useState<"closed" | "connecting" | "live" | "reconnecting">("closed");
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptLine[]>([]);
   const liveClientRef = useRef<FixEyeLiveClient | null>(null);
@@ -110,6 +112,10 @@ export function App() {
       .then((d: HealthInfo) => setHealth(d))
       .catch(() => setHealth(null));
   }, []);
+
+  // Every new guide starts unconfirmed.
+  useEffect(() => setPowerConfirmed(false), [blueprint]);
+  const mayStart = !blueprint || blueprint.safetyLevel === "SAFE_DIY" || powerConfirmed;
 
   const currentStep = blueprint ? blueprint.steps[activeIndex] ?? null : null;
 
@@ -192,6 +198,10 @@ export function App() {
 
   async function startLiveCopilot() {
     if (!blueprint) return;
+    if (!mayStart) {
+      setError("Tick the red safety box first.");
+      return;
+    }
     setError(null);
     if (!cameraOn && !uploadedPreview) {
       await startCamera();
@@ -215,7 +225,7 @@ export function App() {
           status: overlay.kind === "warning" ? "warning" : overlay.kind === "verified" ? "step_complete" : "in_progress",
           spokenGuidance: prev?.spokenGuidance ?? overlay.hint ?? overlay.label,
           warning: overlay.kind === "warning" ? overlay.hint ?? overlay.label : prev?.warning ?? null,
-          confidence: 0.95,
+          confidence: null,
           autoAdvance: false,
           overlays: [...(prev?.overlays ?? []).filter((o) => o.label !== overlay.label).slice(-2), overlay],
         }));
@@ -224,9 +234,9 @@ export function App() {
         setCompletedSteps((prev) => ({ ...prev, [stepNumber]: true }));
         setAnalysis((prev) => ({
           status: "step_complete",
-          spokenGuidance: note || `Step ${stepNumber} visually verified!`,
+          spokenGuidance: note || `Step ${stepNumber} looks done.`,
           warning: null,
-          confidence: 0.96,
+          confidence: null,
           autoAdvance: true,
           overlays: prev?.overlays ?? [],
         }));
@@ -240,7 +250,7 @@ export function App() {
           status: "warning",
           spokenGuidance: message,
           warning: message,
-          confidence: 0.98,
+          confidence: null,
           autoAdvance: false,
           overlays: prev?.overlays ?? [],
         }));
@@ -361,6 +371,11 @@ export function App() {
   const analyzeCurrentFrame = useCallback(
     async (spokenQuestion?: string) => {
       if (!blueprint || !currentStep || analyzing) return;
+      if (!mayStart) {
+        setAutoScan(false);
+        setError("Tick the red safety box first.");
+        return;
+      }
       const b64 = captureRawFrameBase64();
       if (!b64) {
         setError("Start the camera or upload a photo of your device first.");
@@ -397,7 +412,7 @@ export function App() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [blueprint, currentStep, analyzing, cameraOn, uploadedPreview, language, activeIndex],
+    [blueprint, currentStep, analyzing, cameraOn, uploadedPreview, language, activeIndex, mayStart],
   );
 
   // Periodic live auto-scan when enabled
@@ -644,7 +659,7 @@ export function App() {
                 className={`mode-tab ${appMode === "compare" ? "active" : ""}`}
                 onClick={() => setAppMode("compare")}
               >
-                <Scale size={16} /> Compare &amp; Buy
+                <Scale size={16} /> Compare Devices
               </button>
               <button
                 type="button"
@@ -668,10 +683,10 @@ export function App() {
 
             {appMode === "compare" ? (
               <>
-                <h1>Compare any devices. Buy the right one with confidence.</h1>
+                <h1>Compare any devices. Pick the right one for the job.</h1>
                 <p>
-                  Snap photos in the shop or type 2–4 models—inverters, ACs, fridges, washers,
-                  phones, or laptops. FixEye scores value, reliability, 3-year running cost,
+                  Snap photos or type 2–4 models: inverters, ACs, fridges, washers,
+                  phones, or laptops. FixEye scores reliability, efficiency, ease of setup,
                   repairability &amp; hidden gotchas, then launches your live setup guide.
                 </p>
               </>
@@ -826,6 +841,24 @@ export function App() {
         <main className="workspace">
           {/* Left: Live Camera + AR Overlay + Setup Video Recorder */}
           <section className="stage-card">
+            {blueprint.safetyLevel !== "SAFE_DIY" && (
+              <label className="power-gate">
+                <input
+                  type="checkbox"
+                  checked={powerConfirmed}
+                  onChange={(e) => {
+                    setPowerConfirmed(e.target.checked);
+                    if (!e.target.checked) stopLiveCopilot();
+                  }}
+                />
+                <span>
+                  {blueprint.safetyLevel === "PRO_TECHNICIAN_ONLY"
+                    ? "A qualified electrician or installer is doing this work with me, and the power is off. I will turn it on only when they say so."
+                    : "The device is switched off and unplugged, and any gas or water to it is shut. I will turn it on only when a step says so."}
+                </span>
+              </label>
+            )}
+            <EvidenceNote evidence={blueprint.evidence} />
             <div className="stage-header">
               <div>
                 <h2 style={{ fontSize: "1.08rem" }}>{blueprint.deviceName}</h2>
@@ -933,7 +966,7 @@ export function App() {
               {liveStatus !== "closed" && (
                 <div className="live-badge">
                   <span>●</span>{" "}
-                  {liveStatus === "connecting" ? "CONNECTING LIVE…" : "LIVE VOICE + VIDEO"}
+                  {liveStatus === "live" ? "LIVE VOICE + VIDEO" : liveStatus === "reconnecting" ? "RECONNECTING…" : "CONNECTING LIVE…"}
                 </div>
               )}
 
@@ -1032,11 +1065,11 @@ export function App() {
                     {analysis.status === "warning"
                       ? "⚠ Safety / Connection Alert"
                       : analysis.status === "step_complete"
-                        ? "✓ Step Verified Visually"
+                        ? "✓ Step Looks Done"
                         : "Live Copilot Guidance"}
                   </strong>
                   <span className="mono" style={{ fontSize: "0.76rem", opacity: 0.8 }}>
-                    {Math.round(analysis.confidence * 100)}% conf
+                    {analysis.confidence !== null && `AI estimate ${Math.round(analysis.confidence * 100)}%`}
                     {speaking ? " · Speaking" : ""}
                   </span>
                 </div>

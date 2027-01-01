@@ -1,3 +1,10 @@
+export type SafetyLevel = "SAFE_DIY" | "CAUTION_POWER_OFF" | "PRO_TECHNICIAN_ONLY";
+
+/** What the AI worked from, shown with every answer. */
+export interface Evidence {
+  basis: "manual" | "photo" | "ai";
+}
+
 export interface SetupStep {
   stepNumber: number;
   title: string;
@@ -19,6 +26,8 @@ export interface SetupBlueprint {
   requiredTools: string[];
   safetyWarnings: string[];
   steps: SetupStep[];
+  safetyLevel: SafetyLevel;
+  evidence: Evidence;
 }
 
 export interface ArOverlayBox {
@@ -33,7 +42,8 @@ export interface FrameAnalysisResult {
   status: "in_progress" | "step_complete" | "warning";
   spokenGuidance: string;
   warning: string | null;
-  confidence: number;
+  /** The model's own estimate; null when none was given, as in live sessions. */
+  confidence: number | null;
   autoAdvance: boolean;
   overlays: ArOverlayBox[];
 }
@@ -46,7 +56,6 @@ export interface GeneratedStepVisual {
 
 export interface DeviceScoreBreakdown {
   overall: number;
-  value: number;
   reliability: number;
   efficiency: number;
   setupEase: number;
@@ -56,8 +65,6 @@ export interface DeviceScoreBreakdown {
 export interface ComparedDevice {
   name: string;
   brand: string;
-  estimatedPriceRange: string;
-  threeYearCostNote: string;
   bestFor: string;
   scores: DeviceScoreBreakdown;
   pros: string[];
@@ -83,6 +90,7 @@ export interface ComparisonReport {
   devices: ComparedDevice[];
   specMatrix: ComparisonSpecRow[];
   inShopChecks: string[];
+  evidence: Evidence;
 }
 
 export interface RepairCause {
@@ -95,7 +103,6 @@ export interface RepairCause {
 export interface RepairPart {
   name: string;
   specOrPartHint: string;
-  estimatedCost: string;
 }
 
 export interface RepairDiagnosisReport {
@@ -104,7 +111,7 @@ export interface RepairDiagnosisReport {
   model: string;
   category: string;
   errorCodeMeaning: string;
-  safetyLevel: "SAFE_DIY" | "CAUTION_POWER_OFF" | "PRO_TECHNICIAN_ONLY";
+  safetyLevel: SafetyLevel;
   safetyHeadline: string;
   safetyWarnings: string[];
   spokenDiagnosis: string;
@@ -114,9 +121,10 @@ export interface RepairDiagnosisReport {
   repairVsReplace: {
     recommendation: "REPAIR" | "CONSIDER_REPLACE" | "REPLACE";
     reasoning: string;
-    estimatedRepairCost: string;
     replacementQuery: string;
   };
   estimatedMinutes: number;
+  /** Empty when only a technician may do the work. */
   repairSteps: SetupStep[];
+  evidence: Evidence;
 }

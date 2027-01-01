@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { ComparisonReport } from "../shared/types";
 import { apiUrl, safeReadJson } from "./api";
+import { EvidenceNote } from "./EvidenceNote";
 import { COMPARE_PRESETS } from "./presets";
 
 interface CompareStudioProps {
@@ -33,14 +34,13 @@ export function CompareStudio({
 }: CompareStudioProps) {
   const [promptText, setPromptText] = useState(initialPrompt);
   const [userNeeds, setUserNeeds] = useState("");
-  const [budget, setBudget] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ComparisonReport | null>(null);
   const [checkedShopItems, setCheckedShopItems] = useState<Record<number, boolean>>({});
 
-  // Follow-up buyer Q&A
+  // Follow-up questions
   const [followUp, setFollowUp] = useState("");
   const [asking, setAsking] = useState(false);
   const [qaHistory, setQaHistory] = useState<Array<{ q: string; a: string }>>([]);
@@ -63,7 +63,6 @@ export function CompareStudio({
       const form = new FormData();
       if (devicesText) form.append("promptText", devicesText);
       if (needsText) form.append("userNeeds", needsText);
-      if (budget.trim()) form.append("budget", budget.trim());
       form.append("language", language);
       if (!override) {
         for (const f of files.slice(0, 4)) {
@@ -113,7 +112,7 @@ export function CompareStudio({
           <div>
             <span className="preset-cat">{report.category}</span>
             <h2 style={{ fontSize: "1.35rem", marginTop: "0.2rem" }}>
-              Side-by-Side Buying Comparison
+              Side-by-Side Device Comparison
             </h2>
           </div>
           <button
@@ -164,7 +163,7 @@ export function CompareStudio({
                     )
                   }
                 >
-                  <Wrench size={15} /> Bought This → Start Live Setup
+                  <Wrench size={15} /> Set This Up Live
                   <ArrowRight size={15} />
                 </button>
                 <button
@@ -179,16 +178,20 @@ export function CompareStudio({
           </div>
         </section>
 
+        <EvidenceNote evidence={report.evidence} />
+        <p style={{ margin: "0 0 0.75rem", fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+          Scores are AI opinions for your stated needs, not test results.
+        </p>
+
         {/* Device Comparison Cards */}
         <section className="compare-card-grid">
           {report.devices.map((dev, idx) => {
             const isWinner = idx === report.winnerIndex;
             const scoreRows: Array<[string, number]> = [
               ["Overall", dev.scores.overall],
-              ["Value for Money", dev.scores.value],
               ["Reliability", dev.scores.reliability],
               ["Energy Efficiency", dev.scores.efficiency],
-              ["Repairability & Parts", dev.scores.repairability ?? 75],
+              ["Repairability & Parts", dev.scores.repairability],
               ["Ease of Setup", dev.scores.setupEase],
             ];
             return (
@@ -204,9 +207,6 @@ export function CompareStudio({
                       <span className="chip">Setup: {dev.setupDifficulty}</span>
                     </div>
                     <h3 style={{ fontSize: "1.1rem", marginTop: "0.3rem" }}>{dev.name}</h3>
-                    <div className="mono" style={{ fontSize: "0.82rem", color: "var(--amber-ink)", fontWeight: 700, marginTop: "0.15rem" }}>
-                      {dev.estimatedPriceRange}
-                    </div>
                   </div>
                   <div className="device-score-pill mono">{dev.scores.overall}</div>
                 </div>
@@ -217,11 +217,6 @@ export function CompareStudio({
                 <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginBottom: "0.25rem" }}>
                   <strong>Power / Grid:</strong> {dev.powerCompatibility}
                 </div>
-                {dev.threeYearCostNote && (
-                  <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginBottom: "0.75rem" }}>
-                    <strong>3-Year Running Cost:</strong> {dev.threeYearCostNote}
-                  </div>
-                )}
 
                 {/* Score bars */}
                 <div className="score-list">
@@ -350,14 +345,14 @@ export function CompareStudio({
           </section>
         )}
 
-        {/* In-Shop Inspection Checklist + Follow-Up Buyer Q&A */}
+        {/* Inspection checklist and follow-up questions */}
         <div className="compare-bottom-grid">
           <section className="panel">
             <h3 style={{ fontSize: "1rem", display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <ShieldCheck size={17} color="#059669" /> In-Shop Inspection Checklist
+              <ShieldCheck size={17} color="#059669" /> Inspection Checklist
             </h3>
             <p style={{ margin: "0.3rem 0 0.75rem", fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-              Verify these on the box or unit before paying to avoid counterfeits or missing parts.
+              Check these on the box or unit to spot counterfeits or missing parts.
             </p>
             <ul className="shop-check-list">
               {report.inShopChecks.map((item, idx) => {
@@ -382,10 +377,10 @@ export function CompareStudio({
 
           <section className="panel">
             <h3 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>
-              Ask Your Buying Advisor
+              Ask About These Devices
             </h3>
             <p style={{ margin: "0 0 0.75rem", fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-              Ask anything about power bills, spare parts, warranties, or generator compatibility.
+              Ask anything about power use, spare parts, warranties, or generator compatibility.
             </p>
 
             {qaHistory.length > 0 && (
@@ -412,7 +407,7 @@ export function CompareStudio({
             <form className="ask-row" style={{ margin: 0 }} onSubmit={(e) => void handleAskFollowUp(e)}>
               <input
                 className="text-input"
-                placeholder='e.g. "Which one is cheaper to repair locally?"'
+                placeholder='e.g. "Which one is easier to repair?"'
                 value={followUp}
                 onChange={(e) => setFollowUp(e.target.value)}
               />
@@ -453,7 +448,7 @@ export function CompareStudio({
           <strong>
             {files.length > 0
               ? `${files.length} product photo(s) / spec sheet(s) attached`
-              : "Snap or upload up to 4 product photos, price tags, or spec sheets"}
+              : "Snap or upload up to 4 product photos or spec sheets"}
           </strong>
           <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
             Standing in an electronics shop? Snap the boxes side-by-side and let Gemini pick the winner.
@@ -497,21 +492,9 @@ export function CompareStudio({
             <input
               id="compare-needs-input"
               className="text-input"
-              placeholder="e.g. 230V/50Hz, frequent outages, low electricity bill, family of 4"
+              placeholder="e.g. 230V/50Hz, frequent outages, low power use, family of 4"
               value={userNeeds}
               onChange={(e) => setUserNeeds(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="field-label" htmlFor="compare-budget-input">
-              Budget (optional)
-            </label>
-            <input
-              id="compare-budget-input"
-              className="text-input"
-              placeholder="e.g. GHS 6,000 or $500"
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
             />
           </div>
         </div>
@@ -524,7 +507,7 @@ export function CompareStudio({
 
         <div className="intake-actions">
           <span style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-            Scores Value, Reliability, Efficiency, Setup Ease &amp; Hidden Gotchas in{" "}
+            Scores Reliability, Efficiency, Setup Ease &amp; Hidden Gotchas in{" "}
             <strong>{language}</strong>
           </span>
           <button type="submit" className="btn btn-amber" disabled={loading}>
@@ -542,7 +525,7 @@ export function CompareStudio({
       </form>
 
       <section className="presets-section">
-        <div className="presets-title">Try an instant buying comparison</div>
+        <div className="presets-title">Try an instant comparison</div>
         <div className="preset-grid">
           {COMPARE_PRESETS.map((preset) => (
             <button
