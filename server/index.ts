@@ -85,11 +85,12 @@ app.post("/api/vision/analyze-frame", async (req, res) => {
 
 app.post("/api/visuals/generate-step", async (req, res) => {
   try {
-    const { deviceName, step, referenceFrameBase64, referenceMimeType } = req.body as {
+    const { deviceName, step, referenceFrameBase64, referenceMimeType, language } = req.body as {
       deviceName?: string;
       step?: SetupStep;
       referenceFrameBase64?: string;
       referenceMimeType?: string;
+      language?: string;
     };
     if (!deviceName || !step) {
       res.status(400).json({ error: "deviceName and step are required." });
@@ -100,6 +101,7 @@ app.post("/api/visuals/generate-step", async (req, res) => {
       step,
       referenceFrameBase64,
       referenceMimeType,
+      language,
     });
     res.json(visual);
   } catch (err) {
@@ -111,11 +113,12 @@ app.post("/api/visuals/generate-step", async (req, res) => {
 app.post("/api/voice/speak", async (req, res) => {
   try {
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    const language = typeof req.body?.language === "string" ? req.body.language.trim() : "English";
     if (!text) {
       res.status(400).json({ error: "text is required." });
       return;
     }
-    const audio = await synthesizeSpeech(text);
+    const audio = await synthesizeSpeech(text, language);
     res.json(audio);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Voice synthesis failed.";

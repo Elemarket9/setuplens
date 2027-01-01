@@ -4,7 +4,7 @@ Unbox any appliance, inverter, router, or gadget and set it up right the first t
 
 **SetupLens** combines **Gemini 3.5 Flash** (PDF manual ingestion + real-time vision with AR bounding-box detection), **Gemini 3.1 Flash Image** (technical step illustrations), and **Gemini 3.1 Flash TTS** (hands-free voice guidance) into a mobile-first web copilot that:
 
-1. **Ingests any manual PDF, model sticker photo, or device name** into a grounded, safety-first setup blueprint (supporting English, Ghanaian Pidgin, Twi, and French).
+1. **Ingests any manual PDF, model sticker photo, or device name** into a grounded, safety-first setup blueprint in **80+ world & African languages—or any custom language you type**.
 2. **Guides you live via camera + voice** with real-time AR target boxes, port labels, mistake warnings, and automatic visual step verification.
 3. **Records your live AR setup session** as a downloadable WebM video (`MediaRecorder`), and can also **generate technical step diagrams** and compile them into an animated **Setup Walkthrough Video**.
 

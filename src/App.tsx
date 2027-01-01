@@ -25,6 +25,7 @@ import type {
   GeneratedStepVisual,
   SetupBlueprint,
 } from "../shared/types";
+import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { DEVICE_PRESETS } from "./presets";
 import { drawArFrame, renderStoryboardVideo } from "./videoRecorder";
 
@@ -36,7 +37,12 @@ interface HealthInfo {
 
 export function App() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
-  const [language, setLanguage] = useState("English");
+  const [selectedLanguage, setSelectedLanguage] = useState("English");
+  const [customLanguage, setCustomLanguage] = useState("");
+  const language =
+    selectedLanguage === "__custom__"
+      ? customLanguage.trim() || "English"
+      : selectedLanguage;
 
   // Intake state
   const [promptText, setPromptText] = useState("");
@@ -164,7 +170,7 @@ export function App() {
       const res = await fetch("/api/voice/speak", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, language }),
       });
       if (!res.ok) throw new Error("TTS fallback");
       const data = (await res.json()) as { audioDataUrl: string };
@@ -176,6 +182,7 @@ export function App() {
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
+        u.lang = speechLocaleForLanguage(language);
         u.onend = () => setSpeaking(false);
         u.onerror = () => setSpeaking(false);
         window.speechSynthesis.speak(u);
@@ -301,7 +308,7 @@ export function App() {
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rec = new (SpeechRec as any)();
-    rec.lang = "en-US";
+    rec.lang = speechLocaleForLanguage(language);
     rec.interimResults = false;
     rec.onstart = () => setListening(true);
     rec.onend = () => setListening(false);
@@ -357,6 +364,7 @@ export function App() {
           step: currentStep,
           referenceFrameBase64: refB64 ?? undefined,
           referenceMimeType: refB64 ? "image/jpeg" : undefined,
+          language,
         }),
       });
       const data = await res.json();
@@ -404,14 +412,32 @@ export function App() {
           <select
             aria-label="Guidance language"
             className="lang-select"
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
+            value={selectedLanguage}
+            onChange={(e) => setSelectedLanguage(e.target.value)}
           >
-            <option value="English">English</option>
-            <option value="Ghanaian Pidgin">Ghanaian Pidgin</option>
-            <option value="Twi">Twi</option>
-            <option value="French">French</option>
+            {LANGUAGE_REGIONS.map((region) => (
+              <optgroup key={region} label={region}>
+                {WORLD_LANGUAGES.filter((l) => l.region === region).map((l) => (
+                  <option key={l.name} value={l.name}>
+                    {l.name === l.nativeName ? l.name : `${l.name} (${l.nativeName})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            <optgroup label="Any other language">
+              <option value="__custom__">Other language (type any)…</option>
+            </optgroup>
           </select>
+          {selectedLanguage === "__custom__" && (
+            <input
+              aria-label="Custom language"
+              className="lang-select"
+              style={{ width: "11rem" }}
+              placeholder="e.g. Krio, Welsh, Fante…"
+              value={customLanguage}
+              onChange={(e) => setCustomLanguage(e.target.value)}
+            />
+          )}
 
           <span className="status-chip" title="Gemini API status">
             <span className={`status-dot ${health?.geminiConfigured ? "" : "warn"}`} />

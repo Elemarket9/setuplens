@@ -198,7 +198,9 @@ export async function generateStepVisual(input: {
   step: SetupStep;
   referenceFrameBase64?: string;
   referenceMimeType?: string;
+  language?: string;
 }): Promise<GeneratedStepVisual> {
+  const language = input.language?.trim() || "English";
   const parts: Array<Record<string, unknown>> = [];
   if (input.referenceFrameBase64 && input.referenceMimeType) {
     parts.push({
@@ -213,7 +215,7 @@ export async function generateStepVisual(input: {
 Device: ${input.deviceName}
 Step ${input.step.stepNumber}: ${input.step.title}
 Action: ${input.step.instruction}
-Highlight the exact target part (${input.step.targetPart}) with a clear amber directional arrow and clean callout label. No cluttered walls of text, maximum clarity for someone unboxing and installing hardware.`,
+Highlight the exact target part (${input.step.targetPart}) with a clear amber directional arrow and clean callout label in ${language} (keep printed hardware port markings like WAN/LAN/DC+/AC IN exact). No cluttered walls of text, maximum clarity for someone unboxing and installing hardware.`,
   });
 
   // 1. Try native Gemini image generation first (when billing / image quota is enabled).
@@ -259,7 +261,7 @@ Step ${input.step.stepNumber}: ${input.step.title}
 Target part: ${input.step.targetPart}
 Action: ${input.step.instruction}
 
-Rules: light background (#F6F5F0), white card (#FFFFFF), dark hardware outline (#16181D), highlight "${input.step.targetPart}" in amber (#D97706) with a clear arrow and label, no <script>, no external URLs, raw <svg>...</svg> only.`,
+Rules: light background (#F6F5F0), white card (#FFFFFF), dark hardware outline (#16181D), highlight "${input.step.targetPart}" in amber (#D97706) with a clear arrow and concise label written in ${language} (keep printed port markings exact), no <script>, no external URLs, raw <svg>...</svg> only.`,
   });
 
   const svgData = await callGemini("gemini-3.5-flash-lite", {
@@ -306,13 +308,14 @@ function pcmToWavBase64(pcmBase64: string, sampleRate = 24000): string {
   return Buffer.concat([header, pcm]).toString("base64");
 }
 
-export async function synthesizeSpeech(text: string): Promise<{ audioDataUrl: string }> {
+export async function synthesizeSpeech(text: string, language = "English"): Promise<{ audioDataUrl: string }> {
   const clean = text.trim().slice(0, 600);
+  const lang = language.trim() || "English";
   const data = await callGemini(TTS_MODEL(), {
     contents: [
       {
         role: "user",
-        parts: [{ text: `Read this calm, clear hardware setup instruction aloud: ${clean}` }],
+        parts: [{ text: `Read this calm, clear hardware setup instruction aloud naturally in ${lang}: ${clean}` }],
       },
     ],
     generationConfig: {
