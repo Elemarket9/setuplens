@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { ComparisonReport } from "../shared/types";
-import { apiUrl } from "./api";
+import { apiUrl, safeReadJson } from "./api";
 import { COMPARE_PRESETS } from "./presets";
 
 interface CompareStudioProps {
@@ -72,9 +72,8 @@ export function CompareStudio({
       }
 
       const res = await fetch(apiUrl("/api/compare"), { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Comparison failed.");
-      setReport(data as ComparisonReport);
+      const data = await safeReadJson<ComparisonReport>(res, "Comparison failed.");
+      setReport(data);
       setCheckedShopItems({});
       setQaHistory([]);
     } catch (err) {
@@ -96,9 +95,8 @@ export function CompareStudio({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ report, question: q, language }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not answer question.");
-      setQaHistory((prev) => [...prev, { q, a: data.answer as string }]);
+      const data = await safeReadJson<{ answer: string }>(res, "Could not answer question.");
+      setQaHistory((prev) => [...prev, { q, a: data.answer }]);
       setFollowUp("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not answer follow-up.");

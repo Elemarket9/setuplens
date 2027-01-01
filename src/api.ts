@@ -43,3 +43,30 @@ export function liveWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/api/live`;
 }
+
+/** Parses JSON safely and surfaces clean HTTP error messages if a proxy returns HTML/plain text. */
+export async function safeReadJson<T = Record<string, unknown>>(
+  res: Response,
+  fallbackError = "Request failed.",
+): Promise<T> {
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}. Please check your connection and try again.`);
+      }
+      throw new Error("Received an unexpected response from the server.");
+    }
+  }
+  if (!res.ok) {
+    const errMsg =
+      parsed && typeof parsed === "object" && "error" in parsed && typeof (parsed as { error?: unknown }).error === "string"
+        ? (parsed as { error: string }).error
+        : `${fallbackError} (HTTP ${res.status})`;
+    throw new Error(errMsg);
+  }
+  return (parsed ?? {}) as T;
+}

@@ -28,7 +28,7 @@ import type {
   GeneratedStepVisual,
   SetupBlueprint,
 } from "../shared/types";
-import { apiUrl } from "./api";
+import { apiUrl, safeReadJson } from "./api";
 import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { FixEyeLiveClient, type LiveTranscriptLine } from "./liveSession";
@@ -315,9 +315,8 @@ export function App() {
       if (manualFile && !overridePrompt) form.append("file", manualFile);
 
       const res = await fetch(apiUrl("/api/manuals/parse"), { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to build setup guide.");
-      setBlueprint(data as SetupBlueprint);
+      const data = await safeReadJson<SetupBlueprint>(res, "Failed to build setup guide.");
+      setBlueprint(data);
       setActiveIndex(0);
       setCompletedSteps({});
       setAnalysis(null);
@@ -382,9 +381,7 @@ export function App() {
             language,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Vision check failed.");
-        const result = data as FrameAnalysisResult;
+        const result = await safeReadJson<FrameAnalysisResult>(res, "Vision check failed.");
         setAnalysis(result);
         void speakText(result.warning ? `Warning: ${result.warning}. ${result.spokenGuidance}` : result.spokenGuidance);
         if (result.autoAdvance && result.status === "step_complete") {
@@ -697,6 +694,21 @@ export function App() {
                 </p>
               </>
             )}
+
+            <div className="hero-pills">
+              <span className="hero-pill">
+                <Radio size={13} color="#059669" /> Live Voice + AR Camera
+              </span>
+              <span className="hero-pill">
+                <Sparkles size={13} color="#d97706" /> 80+ World Languages
+              </span>
+              <span className="hero-pill">
+                <AlertTriangle size={13} color="#dc2626" /> Safety-First Diagnostics
+              </span>
+              <span className="hero-pill">
+                <Film size={13} color="#16181d" /> 720p Narrated Video
+              </span>
+            </div>
           </section>
 
           {appMode === "compare" ? (
