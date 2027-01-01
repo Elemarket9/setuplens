@@ -13,6 +13,7 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Radio,
   ScanEye,
   Sparkles,
   Square,
@@ -26,13 +27,14 @@ import type {
   SetupBlueprint,
 } from "../shared/types";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
+import { SetupLensLiveClient, type LiveTranscriptLine } from "./liveSession";
 import { DEVICE_PRESETS } from "./presets";
 import { drawArFrame, renderStoryboardVideo } from "./videoRecorder";
 
 interface HealthInfo {
   ok: boolean;
   geminiConfigured: boolean;
-  models: { text: string; image: string; tts: string };
+  models: { text: string; image: string; tts: string; live?: string };
 }
 
 export function App() {
@@ -80,6 +82,13 @@ export function App() {
   const [renderingStoryboard, setRenderingStoryboard] = useState(false);
   const [storyboardUrl, setStoryboardUrl] = useState<string | null>(null);
 
+  // Bidirectional Gemini Live Voice + Video streaming state
+  const [liveStatus, setLiveStatus] = useState<"closed" | "connecting" | "live">("closed");
+  const [liveMuted, setLiveMuted] = useState(false);
+  const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptLine[]>([]);
+  const liveClientRef = useRef<SetupLensLiveClient | null>(null);
+  const transcriptIdRef = useRef(0);
+
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
@@ -121,12 +130,20 @@ export function App() {
     return () => cancelAnimationFrame(rafId);
   }, [blueprint, cameraOn, uploadedPreview, currentStep, analysis]);
 
+  const stopLiveCopilot = useCallback(() => {
+    liveClientRef.current?.stop();
+    liveClientRef.current = null;
+    setLiveStatus("closed");
+    setLiveMuted(false);
+  }, []);
+
   const stopCamera = useCallback(() => {
+    stopLiveCopilot();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setCameraOn(false);
     setAutoScan(false);
-  }, []);
+  }, [stopLiveCopilot]);
 
   useEffect(() => () => stopCamera(), [stopCamera]);
 
@@ -144,9 +161,77 @@ export function App() {
       }
       setUploadedPreview(null);
       setCameraOn(true);
+      return true;
     } catch {
       setError("Camera access was unavailable or blocked. You can still upload a device photo to test live AR vision.");
+      return false;
     }
+  }
+
+  async function startLiveCopilot() {
+    if (!blueprint) return;
+    setError(null);
+    if (!cameraOn && !uploadedPreview) {
+      await startCamera();
+    }
+    setLiveTranscripts([]);
+    setAutoScan(false);
+    const client = new SetupLensLiveClient({
+      onStatus: (s) => setLiveStatus(s),
+      onTranscript: (role, text) => {
+        setLiveTranscripts((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === role) {
+            return [...prev.slice(0, -1), { ...last, text: `${last.text}${text}` }];
+          }
+          transcriptIdRef.current += 1;
+          return [...prev.slice(-10), { id: transcriptIdRef.current, role, text }];
+        });
+      },
+      onHighlight: (overlay) => {
+        setAnalysis((prev) => ({
+          status: overlay.kind === "warning" ? "warning" : overlay.kind === "verified" ? "step_complete" : "in_progress",
+          spokenGuidance: prev?.spokenGuidance ?? overlay.hint ?? overlay.label,
+          warning: overlay.kind === "warning" ? overlay.hint ?? overlay.label : prev?.warning ?? null,
+          confidence: 0.95,
+          autoAdvance: false,
+          overlays: [...(prev?.overlays ?? []).filter((o) => o.label !== overlay.label).slice(-2), overlay],
+        }));
+      },
+      onStepComplete: (stepNumber, note) => {
+        setCompletedSteps((prev) => ({ ...prev, [stepNumber]: true }));
+        setAnalysis((prev) => ({
+          status: "step_complete",
+          spokenGuidance: note || `Step ${stepNumber} visually verified!`,
+          warning: null,
+          confidence: 0.96,
+          autoAdvance: true,
+          overlays: prev?.overlays ?? [],
+        }));
+        const nextIdx = blueprint.steps.findIndex((s) => s.stepNumber === stepNumber) + 1;
+        if (nextIdx > 0 && nextIdx < blueprint.steps.length) {
+          setActiveIndex(nextIdx);
+        }
+      },
+      onSafetyWarning: (message) => {
+        setAnalysis((prev) => ({
+          status: "warning",
+          spokenGuidance: message,
+          warning: message,
+          confidence: 0.98,
+          autoAdvance: false,
+          overlays: prev?.overlays ?? [],
+        }));
+      },
+      onError: (msg) => setError(msg),
+    });
+    liveClientRef.current = client;
+    await client.start({
+      blueprint,
+      activeStepIndex: activeIndex,
+      language,
+      captureFrameBase64: captureRawFrameBase64,
+    });
   }
 
   function handleTestPhoto(e: ChangeEvent<HTMLInputElement>) {
@@ -449,6 +534,7 @@ export function App() {
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
+                stopLiveCopilot();
                 stopCamera();
                 setBlueprint(null);
                 setAnalysis(null);
@@ -562,6 +648,37 @@ export function App() {
                 </div>
               </div>
               <div className="toolbar-group">
+                {liveStatus !== "closed" ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${liveMuted ? "btn-amber" : "btn-secondary"}`}
+                      onClick={() => {
+                        const next = !liveMuted;
+                        setLiveMuted(next);
+                        liveClientRef.current?.setMuted(next);
+                      }}
+                    >
+                      {liveMuted ? <MicOff size={15} /> : <Mic size={15} />}{" "}
+                      {liveMuted ? "Mic Muted" : "Mic Live"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={stopLiveCopilot}
+                    >
+                      <Square size={14} /> Stop Live
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-amber btn-sm"
+                    onClick={() => void startLiveCopilot()}
+                  >
+                    <Radio size={15} /> Live Voice + Video
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -604,18 +721,32 @@ export function App() {
                     Point your camera at the device
                   </strong>
                   <span style={{ fontSize: "0.88rem" }}>
-                    Start live camera for hands-free AR port highlights &amp; video capture, or
-                    upload a photo of your hardware to test on desktop.
+                    Start Live Copilot for real-time two-way voice + video with barge-in and AR
+                    highlights, or upload a photo of your hardware to test on desktop.
                   </span>
                   <div className="toolbar-group" style={{ justifyContent: "center" }}>
-                    <button type="button" className="btn btn-amber" onClick={() => void startCamera()}>
-                      <Camera size={16} /> Start Live Camera
+                    <button
+                      type="button"
+                      className="btn btn-amber"
+                      onClick={() => void startLiveCopilot()}
+                    >
+                      <Radio size={16} /> Start Live Copilot (Voice + Video)
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => void startCamera()}>
+                      <Camera size={16} /> Camera Only
                     </button>
                     <label className="btn btn-secondary" style={{ cursor: "pointer" }}>
                       <ImagePlus size={16} /> Upload Device Photo
                       <input type="file" accept="image/*" hidden onChange={handleTestPhoto} />
                     </label>
                   </div>
+                </div>
+              )}
+
+              {liveStatus !== "closed" && (
+                <div className="live-badge">
+                  <span>●</span>{" "}
+                  {liveStatus === "connecting" ? "CONNECTING LIVE…" : "LIVE VOICE + VIDEO"}
                 </div>
               )}
 
@@ -645,7 +776,7 @@ export function App() {
                   <ImagePlus size={15} /> Photo
                   <input type="file" accept="image/*" hidden onChange={handleTestPhoto} />
                 </label>
-                {cameraOn && (
+                {cameraOn && liveStatus === "closed" && (
                   <button
                     type="button"
                     className={`btn btn-sm ${autoScan ? "btn-amber" : "btn-secondary"}`}
@@ -675,6 +806,21 @@ export function App() {
                 </button>
               </div>
             </div>
+
+            {liveTranscripts.length > 0 && (
+              <div className="live-transcript" aria-live="polite">
+                {liveTranscripts.map((line) => (
+                  <div
+                    key={line.id}
+                    className={
+                      line.role === "user" ? "live-line-user" : "live-line-assistant"
+                    }
+                  >
+                    <strong>{line.role === "user" ? "You:" : "SetupLens:"}</strong> {line.text}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {analysis && (
               <div
@@ -718,8 +864,17 @@ export function App() {
               className="ask-row"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!question.trim()) return;
-                void analyzeCurrentFrame(question.trim());
+                const trimmed = question.trim();
+                if (!trimmed) return;
+                if (liveStatus === "live" && liveClientRef.current) {
+                  liveClientRef.current.sendText(trimmed);
+                  setLiveTranscripts((prev) => [
+                    ...prev.slice(-7),
+                    { id: ++transcriptIdRef.current, role: "user", text: trimmed },
+                  ]);
+                } else {
+                  void analyzeCurrentFrame(trimmed);
+                }
                 setQuestion("");
               }}
             >
@@ -733,16 +888,20 @@ export function App() {
               </button>
               <input
                 className="text-input"
-                placeholder='Ask the copilot about what it sees (e.g. "Is this the WAN port?")'
+                placeholder={
+                  liveStatus === "live"
+                    ? "Just speak aloud, or type a message into the live session…"
+                    : 'Ask the copilot about what it sees (e.g. "Is this the WAN port?")'
+                }
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
               />
               <button
                 type="submit"
                 className="btn btn-primary btn-sm"
-                disabled={analyzing || !question.trim()}
+                disabled={(analyzing && liveStatus !== "live") || !question.trim()}
               >
-                Ask
+                {liveStatus === "live" ? "Send Live" : "Ask"}
               </button>
             </form>
 
@@ -820,6 +979,9 @@ export function App() {
                       onClick={() => {
                         setActiveIndex(idx);
                         setAnalysis(null);
+                        if (liveStatus === "live") {
+                          liveClientRef.current?.sendStepChange(step);
+                        }
                       }}
                     >
                       <div className="step-head">

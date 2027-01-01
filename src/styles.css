@@ -632,3 +632,40 @@ textarea {
   background: #000000;
   margin-top: 0.65rem;
 }
+
+.live-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: rgba(5, 150, 105, 0.94);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.live-transcript {
+  margin: 0 1.15rem 1rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: #16181d;
+  color: #f4f4f5;
+  font-size: 0.86rem;
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.live-line-user {
+  color: #fcd34d;
+}
+
+.live-line-assistant {
+  color: #f4f4f5;
+}

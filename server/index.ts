@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import multer from "multer";
 import {
@@ -9,6 +10,7 @@ import {
   parseManualOrDevice,
   synthesizeSpeech,
 } from "./gemini.js";
+import { attachLiveWebSocketServer } from "./live.js";
 import type { SetupStep } from "../shared/types.js";
 
 const app = express();
@@ -28,6 +30,7 @@ app.get("/api/health", (_req, res) => {
       text: process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash",
       image: process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-3.1-flash-image",
       tts: process.env.GEMINI_TTS_MODEL?.trim() || "gemini-3.1-flash-tts-preview",
+      live: process.env.GEMINI_LIVE_MODEL?.trim() || "gemini-3.1-flash-live-preview",
     },
   });
 });
@@ -135,6 +138,8 @@ if (fs.existsSync(distDir)) {
 }
 
 const port = Number(process.env.PORT || 8787);
-app.listen(port, "0.0.0.0", () => {
-  console.log(`SetupLens server listening on http://127.0.0.1:${port}`);
+const server = http.createServer(app);
+attachLiveWebSocketServer(server);
+server.listen(port, "0.0.0.0", () => {
+  console.log(`SetupLens server listening on http://127.0.0.1:${port} (WS /api/live ready)`);
 });
