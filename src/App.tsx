@@ -18,6 +18,7 @@ import {
   ScanEye,
   Sparkles,
   Square,
+  Stethoscope,
   Video,
   Volume2,
   Wrench,
@@ -31,6 +32,7 @@ import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { SetupLensLiveClient, type LiveTranscriptLine } from "./liveSession";
 import { DEVICE_PRESETS } from "./presets";
+import { RepairStudio } from "./RepairStudio";
 import { drawArFrame, renderStoryboardVideo } from "./videoRecorder";
 
 interface HealthInfo {
@@ -48,8 +50,9 @@ export function App() {
       ? customLanguage.trim() || "English"
       : selectedLanguage;
 
-  // Top-level mode: Compare & Buy vs Unbox & Setup
-  const [appMode, setAppMode] = useState<"compare" | "setup">("compare");
+  // Top-level mode: Compare & Buy vs Unbox & Setup vs Diagnose & Fix
+  const [appMode, setAppMode] = useState<"compare" | "setup" | "repair">("compare");
+  const [compareInitialPrompt, setCompareInitialPrompt] = useState("");
 
   // Intake state
   const [promptText, setPromptText] = useState("");
@@ -636,15 +639,33 @@ export function App() {
               >
                 <Wrench size={16} /> Unbox &amp; Setup
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={appMode === "repair"}
+                className={`mode-tab ${appMode === "repair" ? "active" : ""}`}
+                onClick={() => setAppMode("repair")}
+              >
+                <Stethoscope size={16} /> Diagnose &amp; Fix
+              </button>
             </div>
 
             {appMode === "compare" ? (
               <>
                 <h1>Compare any devices. Buy the right one with confidence.</h1>
                 <p>
-                  Snap photos in the shop or type 2–4 models—inverters, ACs, washers, phones, TVs,
-                  or appliances. SetupLens scores value, reliability, power efficiency &amp; hidden
-                  gotchas, then launches your live setup guide once you buy.
+                  Snap photos in the shop or type 2–4 models—inverters, ACs, fridges, washers,
+                  phones, or laptops. SetupLens scores value, reliability, 3-year running cost,
+                  repairability &amp; hidden gotchas, then launches your live setup guide.
+                </p>
+              </>
+            ) : appMode === "repair" ? (
+              <>
+                <h1>Snap the fault. Diagnose safely. Fix it live with AR &amp; voice.</h1>
+                <p>
+                  Point your camera at an error code, blinking LED, or broken appliance. SetupLens
+                  decodes the fault, checks high-voltage safety, lists exact spare parts, and
+                  guides your hands step-by-step via live voice + video.
                 </p>
               </>
             ) : (
@@ -661,12 +682,32 @@ export function App() {
 
           {appMode === "compare" ? (
             <CompareStudio
+              key={compareInitialPrompt || "default"}
               language={language}
+              initialPrompt={compareInitialPrompt}
               onSpeakText={(txt) => void speakText(txt)}
               onStartSetupForDevice={(devicePrompt) => {
                 setAppMode("setup");
                 setPromptText(devicePrompt);
                 void handleParse(undefined, devicePrompt);
+              }}
+            />
+          ) : appMode === "repair" ? (
+            <RepairStudio
+              language={language}
+              onSpeakText={(txt) => void speakText(txt)}
+              onLaunchLiveRepair={(repairBlueprint) => {
+                setBlueprint(repairBlueprint);
+                setActiveIndex(0);
+                setCompletedSteps({});
+                setAnalysis(null);
+                setStepVisuals({});
+                setRecordedVideoUrl(null);
+                setStoryboardUrl(null);
+              }}
+              onCompareReplacements={(replacementQuery) => {
+                setCompareInitialPrompt(replacementQuery);
+                setAppMode("compare");
               }}
             />
           ) : (

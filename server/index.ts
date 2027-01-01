@@ -8,6 +8,7 @@ import {
   analyzeLiveFrame,
   answerComparisonQuestion,
   compareDevices,
+  diagnoseAndPlanRepair,
   generateStepVisual,
   parseManualOrDevice,
   synthesizeSpeech,
@@ -180,6 +181,36 @@ app.post("/api/compare/ask", async (req, res) => {
     res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Follow-up answer failed.";
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post("/api/repair/diagnose", upload.single("file"), async (req, res) => {
+  try {
+    const deviceName = typeof req.body?.deviceName === "string" ? req.body.deviceName : "";
+    const errorCode = typeof req.body?.errorCode === "string" ? req.body.errorCode : "";
+    const symptom = typeof req.body?.symptom === "string" ? req.body.symptom : "";
+    const language = typeof req.body?.language === "string" ? req.body.language : "English";
+    const file = req.file;
+
+    if (!deviceName.trim() && !symptom.trim() && !errorCode.trim() && !file) {
+      res.status(400).json({
+        error: "Attach a photo of the fault/error code or describe the device and symptom.",
+      });
+      return;
+    }
+
+    const report = await diagnoseAndPlanRepair({
+      deviceName,
+      errorCode,
+      symptom,
+      language,
+      fileBase64: file ? file.buffer.toString("base64") : undefined,
+      fileMimeType: file ? file.mimetype : undefined,
+    });
+    res.json(report);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Repair diagnosis failed.";
     res.status(500).json({ error: message });
   }
 });

@@ -19,16 +19,18 @@ import { COMPARE_PRESETS } from "./presets";
 
 interface CompareStudioProps {
   language: string;
+  initialPrompt?: string;
   onStartSetupForDevice: (devicePrompt: string) => void;
   onSpeakText: (text: string) => void;
 }
 
 export function CompareStudio({
   language,
+  initialPrompt = "",
   onStartSetupForDevice,
   onSpeakText,
 }: CompareStudioProps) {
-  const [promptText, setPromptText] = useState("");
+  const [promptText, setPromptText] = useState(initialPrompt);
   const [userNeeds, setUserNeeds] = useState("");
   const [budget, setBudget] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -187,6 +189,7 @@ export function CompareStudio({
               ["Value for Money", dev.scores.value],
               ["Reliability", dev.scores.reliability],
               ["Energy Efficiency", dev.scores.efficiency],
+              ["Repairability & Parts", dev.scores.repairability ?? 75],
               ["Ease of Setup", dev.scores.setupEase],
             ];
             return (
@@ -212,9 +215,14 @@ export function CompareStudio({
                 <div className="best-for-line">
                   <strong>Best for:</strong> {dev.bestFor}
                 </div>
-                <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginBottom: "0.75rem" }}>
+                <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginBottom: "0.25rem" }}>
                   <strong>Power / Grid:</strong> {dev.powerCompatibility}
                 </div>
+                {dev.threeYearCostNote && (
+                  <div style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginBottom: "0.75rem" }}>
+                    <strong>3-Year Running Cost:</strong> {dev.threeYearCostNote}
+                  </div>
+                )}
 
                 {/* Score bars */}
                 <div className="score-list">

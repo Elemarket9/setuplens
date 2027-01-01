@@ -2,6 +2,7 @@ import type {
   ComparisonReport,
   FrameAnalysisResult,
   GeneratedStepVisual,
+  RepairDiagnosisReport,
   SetupBlueprint,
   SetupStep,
 } from "../shared/types.js";
@@ -33,20 +34,38 @@ interface GeminiResponse {
 }
 
 async function callGemini(model: string, body: Record<string, unknown>): Promise<GeminiResponse> {
-  const url = `${API_BASE}/models/${encodeURIComponent(model)}:generateContent`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey(),
-    },
-    body: JSON.stringify(body),
-  });
-  const data = (await res.json()) as GeminiResponse;
-  if (!res.ok) {
-    throw new Error(data.error?.message || `Gemini API error (${res.status})`);
+  const candidates =
+    model === TEXT_MODEL() && model !== "gemini-3.5-flash-lite"
+      ? [model, model, "gemini-3.5-flash-lite"]
+      : [model];
+
+  let lastError: Error | null = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const targetModel = candidates[i];
+    const url = `${API_BASE}/models/${encodeURIComponent(targetModel)}:generateContent`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey(),
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json()) as GeminiResponse;
+    if (res.ok) return data;
+
+    const msg = data.error?.message || `Gemini API error (${res.status})`;
+    lastError = new Error(msg);
+    const isTransient =
+      res.status === 503 ||
+      res.status === 429 ||
+      /high demand|overloaded|temporarily unavailable/i.test(msg);
+    if (!isTransient || i === candidates.length - 1) {
+      throw lastError;
+    }
+    await new Promise((r) => setTimeout(r, 600));
   }
-  return data;
+  throw lastError ?? new Error("Gemini request failed.");
 }
 
 function extractJsonText(data: GeminiResponse): string {
@@ -375,7 +394,8 @@ Budget / currency note: ${input.budget?.trim() || "Not specified — give realis
 
 Rules:
 - Compare 2 to 4 concrete devices. If the user only named 1 device, compare it against its top 2 closest real-world competitors in the same class.
-- Scores MUST be integers from 0 to 100 (overall, value, reliability, efficiency, setupEase).
+- Scores MUST be integers from 0 to 100 (overall, value, reliability, efficiency, setupEase, repairability).
+- Include threeYearCostNote estimating 3-year electricity/consumables/maintenance impact in practical terms.
 - Pick ONE clear winnerIndex (0-based) that best fits the buyer's exact needs and explain why in headlineVerdict and spokenSummary (2-3 crisp spoken sentences).
 - Be brutally honest about hiddenGotchas (extra cables/breakers needed, voltage/plug mismatch, expensive consumables, hard-to-find spare parts, or common counterfeit red flags).
 - Provide 6 to 8 high-signal specMatrix rows comparing concrete real-world specs (each values[] array MUST have the exact same length as devices[]).
@@ -415,6 +435,7 @@ Rules:
                 "name",
                 "brand",
                 "estimatedPriceRange",
+                "threeYearCostNote",
                 "bestFor",
                 "scores",
                 "pros",
@@ -427,16 +448,25 @@ Rules:
                 name: { type: "STRING" },
                 brand: { type: "STRING" },
                 estimatedPriceRange: { type: "STRING" },
+                threeYearCostNote: { type: "STRING" },
                 bestFor: { type: "STRING" },
                 scores: {
                   type: "OBJECT",
-                  required: ["overall", "value", "reliability", "efficiency", "setupEase"],
+                  required: [
+                    "overall",
+                    "value",
+                    "reliability",
+                    "efficiency",
+                    "setupEase",
+                    "repairability",
+                  ],
                   properties: {
                     overall: { type: "INTEGER" },
                     value: { type: "INTEGER" },
                     reliability: { type: "INTEGER" },
                     efficiency: { type: "INTEGER" },
                     setupEase: { type: "INTEGER" },
+                    repairability: { type: "INTEGER" },
                   },
                 },
                 pros: { type: "ARRAY", items: { type: "STRING" } },
@@ -478,7 +508,7 @@ export async function answerComparisonQuestion(input: {
   const deviceSummary = input.report.devices
     .map(
       (d, idx) =>
-        `${idx + 1}. ${d.name} (${d.brand}, ${d.estimatedPriceRange}) — Overall ${d.scores.overall}/100, Best for: ${d.bestFor}, Power: ${d.powerCompatibility}, Gotchas: ${d.hiddenGotchas.join("; ")}`,
+        `${idx + 1}. ${d.name} (${d.brand}, ${d.estimatedPriceRange}) — Overall ${d.scores.overall}/100, Repairability ${d.scores.repairability}/100, 3yr Cost: ${d.threeYearCostNote}, Best for: ${d.bestFor}, Power: ${d.powerCompatibility}, Gotchas: ${d.hiddenGotchas.join("; ")}`,
     )
     .join("\n");
 
@@ -506,4 +536,155 @@ Answer clearly, practically, and directly in ${lang} in 2–4 short sentences. G
 
   const answer = extractJsonText(data);
   return { answer };
+}
+
+export async function diagnoseAndPlanRepair(input: {
+  deviceName?: string;
+  errorCode?: string;
+  symptom?: string;
+  fileBase64?: string;
+  fileMimeType?: string;
+  language?: string;
+}): Promise<RepairDiagnosisReport> {
+  const lang = input.language?.trim() || "English";
+  const parts: Array<Record<string, unknown>> = [];
+
+  if (input.fileBase64 && input.fileMimeType) {
+    parts.push({
+      inlineData: {
+        mimeType: input.fileMimeType,
+        data: input.fileBase64,
+      },
+    });
+  }
+
+  parts.push({
+    text: `You are SetupLens, a master field repair technician and safety-first appliance diagnostics engineer.
+Analyze the attached photo (if any — error display, blinking LED, leaking hose, tripped breaker, burnt component, or model plate) and the user's fault description below.
+Return a strict JSON diagnostic and repair plan with every human-readable string written clearly in ${lang} (keep enum values exact).
+
+Device: ${input.deviceName?.trim() || "Identify from the attached photo"}
+Error code / LED pattern: ${input.errorCode?.trim() || "None specified"}
+Observed symptom: ${input.symptom?.trim() || "Inspect attached photo for visible fault"}
+
+CRITICAL SAFETY RULES:
+- Set safetyLevel to "PRO_TECHNICIAN_ONLY" for lethal/specialized hazards (microwave high-voltage capacitor/magnetron, pressurized AC refrigerant leak, main utility breaker box, swollen lithium battery fire risk, internal inverter HV DC bus board). In those cases, repairSteps should cover ONLY safe external checks (power isolation, external reset, ventilation, preparing info for a certified technician) and NEVER tell the user to open high-voltage enclosures.
+- Set safetyLevel to "CAUTION_POWER_OFF" when unplugging / flipping breakers / shutting water valves makes DIY repair safe (drain pump filter, hose replacement, carburetor cleaning, breaker reset, capacitor/fuse check only if safe).
+- Set safetyLevel to "SAFE_DIY" for low-risk fixes (filter cleaning, cable reseat, software/factory reset, valve/hose check).
+
+Output requirements:
+- likelyCauses: 3 to 4 ranked causes with likelihoodPercent summing to ~100, concrete howToConfirm check, and diyFixable boolean.
+- partsNeeded: 1 to 4 realistic replacement parts or consumables with exact specOrPartHint to ask for at a local parts shop and estimatedCost.
+- repairVsReplace: honest recommendation ("REPAIR" | "CONSIDER_REPLACE" | "REPLACE"), clear reasoning, estimatedRepairCost, and a replacementQuery string (3 top competing replacement models to compare if replacing).
+- repairSteps: 4 to 7 sequential, visually verifiable SetupStep items ready to run directly inside SetupLens Live AR Camera + Voice Repair mode!`,
+  });
+
+  const data = await callGemini(TEXT_MODEL(), {
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        required: [
+          "deviceName",
+          "brand",
+          "model",
+          "category",
+          "errorCodeMeaning",
+          "safetyLevel",
+          "safetyHeadline",
+          "safetyWarnings",
+          "spokenDiagnosis",
+          "likelyCauses",
+          "requiredTools",
+          "partsNeeded",
+          "repairVsReplace",
+          "estimatedMinutes",
+          "repairSteps",
+        ],
+        properties: {
+          deviceName: { type: "STRING" },
+          brand: { type: "STRING" },
+          model: { type: "STRING" },
+          category: { type: "STRING" },
+          errorCodeMeaning: { type: "STRING" },
+          safetyLevel: {
+            type: "STRING",
+            enum: ["SAFE_DIY", "CAUTION_POWER_OFF", "PRO_TECHNICIAN_ONLY"],
+          },
+          safetyHeadline: { type: "STRING" },
+          safetyWarnings: { type: "ARRAY", items: { type: "STRING" } },
+          spokenDiagnosis: { type: "STRING" },
+          likelyCauses: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              required: ["cause", "likelihoodPercent", "howToConfirm", "diyFixable"],
+              properties: {
+                cause: { type: "STRING" },
+                likelihoodPercent: { type: "INTEGER" },
+                howToConfirm: { type: "STRING" },
+                diyFixable: { type: "BOOLEAN" },
+              },
+            },
+          },
+          requiredTools: { type: "ARRAY", items: { type: "STRING" } },
+          partsNeeded: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              required: ["name", "specOrPartHint", "estimatedCost"],
+              properties: {
+                name: { type: "STRING" },
+                specOrPartHint: { type: "STRING" },
+                estimatedCost: { type: "STRING" },
+              },
+            },
+          },
+          repairVsReplace: {
+            type: "OBJECT",
+            required: ["recommendation", "reasoning", "estimatedRepairCost", "replacementQuery"],
+            properties: {
+              recommendation: {
+                type: "STRING",
+                enum: ["REPAIR", "CONSIDER_REPLACE", "REPLACE"],
+              },
+              reasoning: { type: "STRING" },
+              estimatedRepairCost: { type: "STRING" },
+              replacementQuery: { type: "STRING" },
+            },
+          },
+          estimatedMinutes: { type: "INTEGER" },
+          repairSteps: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              required: [
+                "stepNumber",
+                "title",
+                "instruction",
+                "targetPart",
+                "visualCheck",
+                "caution",
+                "estimatedSeconds",
+              ],
+              properties: {
+                stepNumber: { type: "INTEGER" },
+                title: { type: "STRING" },
+                instruction: { type: "STRING" },
+                targetPart: { type: "STRING" },
+                visualCheck: { type: "STRING" },
+                caution: { type: "STRING", nullable: true },
+                estimatedSeconds: { type: "INTEGER" },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const text = extractJsonText(data);
+  return JSON.parse(text) as RepairDiagnosisReport;
 }

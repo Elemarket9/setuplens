@@ -50,12 +50,14 @@ export interface DeviceScoreBreakdown {
   reliability: number;
   efficiency: number;
   setupEase: number;
+  repairability: number;
 }
 
 export interface ComparedDevice {
   name: string;
   brand: string;
   estimatedPriceRange: string;
+  threeYearCostNote: string;
   bestFor: string;
   scores: DeviceScoreBreakdown;
   pros: string[];
@@ -81,4 +83,40 @@ export interface ComparisonReport {
   devices: ComparedDevice[];
   specMatrix: ComparisonSpecRow[];
   inShopChecks: string[];
+}
+
+export interface RepairCause {
+  cause: string;
+  likelihoodPercent: number;
+  howToConfirm: string;
+  diyFixable: boolean;
+}
+
+export interface RepairPart {
+  name: string;
+  specOrPartHint: string;
+  estimatedCost: string;
+}
+
+export interface RepairDiagnosisReport {
+  deviceName: string;
+  brand: string;
+  model: string;
+  category: string;
+  errorCodeMeaning: string;
+  safetyLevel: "SAFE_DIY" | "CAUTION_POWER_OFF" | "PRO_TECHNICIAN_ONLY";
+  safetyHeadline: string;
+  safetyWarnings: string[];
+  spokenDiagnosis: string;
+  likelyCauses: RepairCause[];
+  requiredTools: string[];
+  partsNeeded: RepairPart[];
+  repairVsReplace: {
+    recommendation: "REPAIR" | "CONSIDER_REPLACE" | "REPLACE";
+    reasoning: string;
+    estimatedRepairCost: string;
+    replacementQuery: string;
+  };
+  estimatedMinutes: number;
+  repairSteps: SetupStep[];
 }
