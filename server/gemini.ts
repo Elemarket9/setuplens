@@ -38,10 +38,6 @@ interface GeminiResponse {
         inlineData?: { mimeType: string; data: string };
       }>;
     };
-    groundingMetadata?: {
-      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
-      searchEntryPoint?: { renderedContent?: string };
-    };
   }>;
   error?: { message?: string; code?: number };
 }
@@ -105,36 +101,6 @@ function readAnswer<T>(data: GeminiResponse, schema: ZodType<T>): T {
   return answer.data;
 }
 
-/** Looks the facts up with Google Search. Without results the caller must say the answer is from memory. */
-async function research(question: string): Promise<{ notes: string; evidence: Evidence }> {
-  try {
-    const data = await callGemini(TEXT_MODEL(), {
-      contents: [{ role: "user", parts: [{ text: question }] }],
-      tools: [{ googleSearch: {} }],
-      generationConfig: { temperature: 0.1 },
-    });
-    const candidate = data.candidates?.[0];
-    const found = new Map<string, string>();
-    for (const { web } of candidate?.groundingMetadata?.groundingChunks ?? []) {
-      if (web?.uri && /^https:\/\//i.test(web.uri)) found.set(web.uri, web.title?.trim() || new URL(web.uri).hostname);
-    }
-    const notes = candidate?.content?.parts?.map((p) => p.text ?? "").join("").trim() ?? "";
-    if (notes && found.size > 0) {
-      return {
-        notes: notes.slice(0, 20_000),
-        evidence: {
-          basis: "web",
-          sources: [...found].slice(0, 8).map(([url, title]) => ({ title, url })),
-          searchSuggestionsHtml: candidate?.groundingMetadata?.searchEntryPoint?.renderedContent,
-        },
-      };
-    }
-  } catch (err) {
-    console.warn("Search lookup unavailable:", err instanceof Error ? err.message : err);
-  }
-  return { notes: "", evidence: { basis: "model_memory", sources: [] } };
-}
-
 const NO_PRICES = "Never mention prices, costs, budgets, currencies or value for money.";
 
 export async function parseManualOrDevice(input: {
@@ -155,19 +121,16 @@ export async function parseManualOrDevice(input: {
     });
   }
 
-  const fromManual = input.fileMimeType === "application/pdf";
-  const looked = input.fileBase64
-    ? { notes: "", evidence: { basis: fromManual ? "manual" : "photo", sources: [] } as Evidence }
-    : await research(`Find the official manufacturer manual or quick-start guide for: ${input.promptText}.
-List the first-time setup steps, port names, tools and safety warnings it gives. Say clearly what you could not find.`);
+  const evidence: Evidence = {
+    basis: !input.fileBase64 ? "ai" : input.fileMimeType === "application/pdf" ? "manual" : "photo",
+  };
 
   parts.push({
     text: `You are FixEye, an expert field technician and appliance installation specialist.
 Analyze the provided product manual PDF, device/label photo, or device description and produce a clear, safe, actionable first-time setup blueprint.
 Write all instructions in ${language} (keep technical port names like WAN, LAN, AC IN, PV+, HDMI 1 exact).
 ${input.promptText ? `User context / device info: ${input.promptText}` : ""}
-${looked.notes ? `Facts found in published sources. Follow them and do not contradict them:\n${looked.notes}` : ""}
-If a detail is not in the material you were given, tell the user to check the device's own manual instead of guessing it.
+Use the material provided and your own expert knowledge of this device.
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -205,7 +168,7 @@ Produce between 4 and 7 concrete, ordered steps. Never invent dangerous electric
   });
 
   const parsed = readAnswer(data, blueprintAnswer);
-  return { ...parsed, safetyLevel: parsed.safetyLevel ?? "CAUTION_POWER_OFF", evidence: looked.evidence };
+  return { ...parsed, safetyLevel: parsed.safetyLevel ?? "CAUTION_POWER_OFF", evidence };
 }
 
 export async function analyzeLiveFrame(input: {
@@ -425,11 +388,6 @@ export async function compareDevices(input: {
 }): Promise<ComparisonReport> {
   const lang = input.language?.trim() || "English";
   const parts: Array<Record<string, unknown>> = [];
-  const looked = input.promptText?.trim()
-    ? await research(`Find the manufacturers' published specifications for these devices: ${input.promptText}.
-Cover power, capacity, efficiency, compatibility, warranty length and known reliability problems. ${NO_PRICES}`)
-    : { notes: "", evidence: { basis: "photo", sources: [] } as Evidence };
-
   if (input.files && input.files.length > 0) {
     for (const f of input.files.slice(0, 4)) {
       parts.push({
@@ -448,13 +406,12 @@ Return a strict JSON comparison report with every human-readable string written 
 
 Devices to compare: ${input.promptText?.trim() || "Identify the 2-4 products shown in the attached photos/labels."}
 User's needs & environment: ${input.userNeeds?.trim() || "General everyday home/office reliability and easy setup."}
-${looked.notes ? `Specifications found in published sources. Use them and do not contradict them:\n${looked.notes}` : ""}
 
 Rules:
 - Compare 2 to 4 concrete devices. If the user only named 1 device, compare it against its top 2 closest real-world competitors in the same class.
 - Scores MUST be integers from 0 to 100 (overall, reliability, efficiency, setupEase, repairability).
 - ${NO_PRICES}
-- Write "Not found" for any specification that is not in the photos or the published sources. Never guess a number.
+- Use the photos and your own expert knowledge of these devices. Write "Not sure" for a specification you do not know.
 - Pick ONE clear winnerIndex (0-based) that best fits the user's exact needs and explain why in headlineVerdict and spokenSummary (2-3 crisp spoken sentences).
 - Be brutally honest about hiddenGotchas (extra cables/breakers needed, voltage/plug mismatch, hard-to-find spare parts, or common counterfeit red flags).
 - Provide 6 to 8 high-signal specMatrix rows comparing concrete real-world specs (each values[] array MUST have the exact same length as devices[]).
@@ -546,7 +503,7 @@ Rules:
     },
   });
 
-  return { ...readAnswer(data, comparisonAnswer), evidence: looked.evidence };
+  return { ...readAnswer(data, comparisonAnswer), evidence: { basis: input.files?.length ? "photo" : "ai" } };
 }
 
 export async function answerComparisonQuestion(input: {
@@ -735,7 +692,7 @@ Output requirements:
   });
 
   const report = readAnswer(data, diagnosisAnswer);
-  return gateRepair(report, input, { basis: input.fileBase64 ? "photo" : "model_memory", sources: [] });
+  return gateRepair(report, input, { basis: input.fileBase64 ? "photo" : "ai" });
 }
 
 /** Dangerous jobs leave the server without any do-it-yourself instructions, whatever Gemini wrote. */

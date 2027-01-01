@@ -1,16 +1,8 @@
 export type SafetyLevel = "SAFE_DIY" | "CAUTION_POWER_OFF" | "PRO_TECHNICIAN_ONLY";
 
-export interface WebSource {
-  title: string;
-  url: string;
-}
-
-/** Where the facts came from, so the screen never presents the model's memory as checked. */
+/** What the AI worked from, shown with every answer. */
 export interface Evidence {
-  basis: "manual" | "photo" | "web" | "model_memory";
-  sources: WebSource[];
-  /** Google's search suggestions, which must be shown with search-grounded answers. */
-  searchSuggestionsHtml?: string;
+  basis: "manual" | "photo" | "ai";
 }
 
 export interface SetupStep {

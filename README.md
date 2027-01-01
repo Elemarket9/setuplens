@@ -28,7 +28,7 @@ These are enforced in code, not left to the model:
 - **Dangerous faults get no repair steps.** If Gemini or the built-in hazard list (`shared/safety.ts`) says a fault is for a technician, the server removes the steps and tools. The hazard list matches English words only; in other languages the level is Gemini's own.
 - **Power first.** Live help and scanning start only after the user confirms the power is off, or that a qualified installer is present.
 - **Only the active step can be completed**, and photo checks move on only when the model is at least 80% sure, can see the part and reports no danger.
-- **Every guide and comparison says where its facts came from:** the uploaded manual, a photo, published web pages with links, or unchecked AI memory.
+- **Every guide and comparison says it was made by AI**, and whether it used the uploaded manual or a photo.
 - **No prices.** Comparisons cover reliability, efficiency, repairability, ease of setup and specifications.
 
 ## Putting it online

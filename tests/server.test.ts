@@ -32,7 +32,7 @@ function gemini(...answers: Array<Record<string, unknown>>) {
   });
   return asked;
 }
-const says = (value: unknown, grounding?: unknown) => ({ candidates: [{ content: { parts: [{ text: typeof value === "string" ? value : JSON.stringify(value) }] }, groundingMetadata: grounding }] });
+const says = (value: unknown) => ({ candidates: [{ content: { parts: [{ text: typeof value === "string" ? value : JSON.stringify(value) }] } }] });
 const listen = (server: http.Server) => new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as AddressInfo).port)));
 
 async function app() {
@@ -154,7 +154,7 @@ it("gives no do-it-yourself help for dangerous faults, even when Gemini calls th
   const washer = await diagnoseAndPlanRepair({ deviceName: "Washer", symptom: "will not drain" });
   expect(washer.safetyLevel).toBe("SAFE_DIY");
   expect(washer.repairSteps.length).toBe(1);
-  expect(gateRepair({ ...diagnosis, safetyLevel: "PRO_TECHNICIAN_ONLY" } as any, {}, { basis: "photo", sources: [] }).repairSteps).toEqual([]);
+  expect(gateRepair({ ...diagnosis, safetyLevel: "PRO_TECHNICIAN_ONLY" } as any, {}, { basis: "photo" }).repairSteps).toEqual([]);
 });
 
 it("recognises lethal hazards without blocking ordinary jobs", () => {
@@ -179,23 +179,18 @@ it("moves on only when the camera check is sure", async () => {
   expect(frame.overlays.length).toBe(1);
 });
 
-it("says where its facts came from", async () => {
-  const web = { groundingChunks: [{ web: { uri: "https://maker.example/manual", title: "Maker" } }, { web: { uri: "javascript:alert(1)" } }] };
-  const asked = gemini(says("Use the WAN port", web), says(guide));
-  const found = await parseManualOrDevice({ promptText: "Router X" });
-  expect(found.evidence).toMatchObject({ basis: "web", sources: [{ title: "Maker", url: "https://maker.example/manual" }] });
-  expect(asked[0]).toContain("googleSearch");
-  expect(asked[1]).toContain("Use the WAN port");
-  gemini(says("I think it has a port"), says(guide));
-  expect((await parseManualOrDevice({ promptText: "Router X" })).evidence.basis).toBe("model_memory");
-  gemini(says(guide));
+it("answers from Gemini itself and says what it worked from", async () => {
+  const asked = gemini(says(guide));
+  expect((await parseManualOrDevice({ promptText: "Router X" })).evidence.basis).toBe("ai");
+  expect(asked.length).toBe(1);
   expect((await parseManualOrDevice({ fileBase64: "x", fileMimeType: "application/pdf" })).evidence.basis).toBe("manual");
+  expect(asked.join()).not.toContain("googleSearch");
   gemini(says({ hello: 1 }));
-  await expect(parseManualOrDevice({ fileBase64: "x", fileMimeType: "application/pdf" })).rejects.toThrow("incomplete");
+  await expect(parseManualOrDevice({ promptText: "Router X" })).rejects.toThrow("incomplete");
 });
 
 it("compares devices without any prices", async () => {
-  const asked = gemini(says("specs"), says({ ...comparison, devices: comparison.devices.map((d) => ({ ...d, estimatedPriceRange: "$500" })) }));
+  const asked = gemini(says({ ...comparison, devices: comparison.devices.map((d) => ({ ...d, estimatedPriceRange: "$500" })) }));
   const report = await compareDevices({ promptText: "One vs Two" });
   expect(JSON.stringify(report)).not.toMatch(/price|\$|cost/i);
   expect(report.winnerName).toBe("Two");

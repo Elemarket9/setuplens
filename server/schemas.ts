@@ -17,11 +17,6 @@ export const stepSchema = z.object({
 const stepsSchema = z.array(stepSchema).max(20)
   .transform((steps) => steps.map((step, index) => ({ ...step, stepNumber: index + 1 })));
 
-const evidenceSchema = z.object({
-  basis: z.enum(["manual", "photo", "web", "model_memory"]),
-  sources: z.array(z.object({ title: text(500), url: z.string().max(4000) })).max(20),
-});
-
 /** What Gemini returns for a setup guide. */
 export const blueprintAnswer = z.object({
   deviceName: text(300).min(1),
@@ -165,5 +160,3 @@ export const liveHighlight = z.object({
   kind: z.enum(["target", "warning", "verified"]).catch("target"),
   ymin: edge, xmin: edge, ymax: edge, xmax: edge,
 }).refine((b) => b.ymin < b.ymax && b.xmin < b.xmax);
-
-export { evidenceSchema };
