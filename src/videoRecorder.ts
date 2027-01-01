@@ -135,6 +135,9 @@ export async function renderStoryboardVideo(
   visuals: Record<number, GeneratedStepVisual>,
   options: StoryboardRenderOptions = { language: "English", includeNarration: true },
 ): Promise<string> {
+  if (typeof MediaRecorder === "undefined") {
+    throw new Error("Video recording is not supported in this browser/WebView.");
+  }
   const W = 1280;
   const H = 720;
   const canvas = document.createElement("canvas");

@@ -1,4 +1,5 @@
 import type { ArOverlayBox, SetupBlueprint, SetupStep } from "../shared/types";
+import { liveWsUrl } from "./api";
 
 export interface LiveTranscriptLine {
   id: number;
@@ -110,14 +111,17 @@ export class SetupLensLiveClient {
       this.micStream = null;
     }
 
-    // 2. Prepare 24kHz AudioContext for gapless playback
-    this.playCtx = new AudioContext({ sampleRate: 24000 });
+    // 2. Prepare 24kHz AudioContext for gapless playback (fallback to hardware rate on older WebViews)
+    try {
+      this.playCtx = new AudioContext({ sampleRate: 24000 });
+    } catch {
+      this.playCtx = new AudioContext();
+    }
     await this.playCtx.resume().catch(() => {});
     this.nextPlayTime = this.playCtx.currentTime;
 
     // 3. Connect to /api/live relay
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/live`);
+    const ws = new WebSocket(liveWsUrl());
     this.ws = ws;
 
     ws.onopen = () => {
@@ -198,8 +202,11 @@ export class SetupLensLiveClient {
     try {
       const ctx = new AudioContext();
       this.micCtx = ctx;
+      void ctx.resume().catch(() => {});
       const source = ctx.createMediaStreamSource(this.micStream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silentSink = ctx.createGain();
+      silentSink.gain.value = 0;
       this.micProcessor = processor;
       processor.onaudioprocess = (ev) => {
         if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
@@ -209,7 +216,8 @@ export class SetupLensLiveClient {
         this.ws.send(JSON.stringify({ type: "audio", data: b64 }));
       };
       source.connect(processor);
-      processor.connect(ctx.destination);
+      processor.connect(silentSink);
+      silentSink.connect(ctx.destination);
     } catch {
       // Mic pump unavailable; video + text still work
     }

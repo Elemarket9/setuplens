@@ -14,6 +14,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { RepairDiagnosisReport, SetupBlueprint } from "../shared/types";
+import { apiUrl } from "./api";
 import { REPAIR_PRESETS } from "./presets";
 
 interface RepairStudioProps {
@@ -61,7 +62,7 @@ export function RepairStudio({
       form.append("language", language);
       if (faultFile && !override) form.append("file", faultFile);
 
-      const res = await fetch("/api/repair/diagnose", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/repair/diagnose"), { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Diagnosis failed.");
       setReport(data as RepairDiagnosisReport);

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { ComparisonReport } from "../shared/types";
+import { apiUrl } from "./api";
 import { COMPARE_PRESETS } from "./presets";
 
 interface CompareStudioProps {
@@ -70,7 +71,7 @@ export function CompareStudio({
         }
       }
 
-      const res = await fetch("/api/compare", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/compare"), { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Comparison failed.");
       setReport(data as ComparisonReport);
@@ -90,7 +91,7 @@ export function CompareStudio({
     setAsking(true);
     setError(null);
     try {
-      const res = await fetch("/api/compare/ask", {
+      const res = await fetch(apiUrl("/api/compare/ask"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ report, question: q, language }),

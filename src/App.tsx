@@ -28,6 +28,7 @@ import type {
   GeneratedStepVisual,
   SetupBlueprint,
 } from "../shared/types";
+import { apiUrl } from "./api";
 import { CompareStudio } from "./CompareStudio";
 import { LANGUAGE_REGIONS, WORLD_LANGUAGES, speechLocaleForLanguage } from "./languages";
 import { SetupLensLiveClient, type LiveTranscriptLine } from "./liveSession";
@@ -104,7 +105,7 @@ export function App() {
   const transcriptIdRef = useRef(0);
 
   useEffect(() => {
-    fetch("/api/health")
+    fetch(apiUrl("/api/health"))
       .then((r) => r.json())
       .then((d: HealthInfo) => setHealth(d))
       .catch(() => setHealth(null));
@@ -155,6 +156,9 @@ export function App() {
     stopLiveCopilot();
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraOn(false);
     setAutoScan(false);
   }, [stopLiveCopilot]);
@@ -173,7 +177,11 @@ export function App() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      setUploadedPreview(null);
+      uploadedImgRef.current = null;
+      setUploadedPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       setCameraOn(true);
       return true;
     } catch {
@@ -266,7 +274,7 @@ export function App() {
     if (!voiceEnabled || !text.trim()) return;
     setSpeaking(true);
     try {
-      const res = await fetch("/api/voice/speak", {
+      const res = await fetch(apiUrl("/api/voice/speak"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, language }),
@@ -306,7 +314,7 @@ export function App() {
       form.append("language", language);
       if (manualFile && !overridePrompt) form.append("file", manualFile);
 
-      const res = await fetch("/api/manuals/parse", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/manuals/parse"), { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to build setup guide.");
       setBlueprint(data as SetupBlueprint);
@@ -314,8 +322,14 @@ export function App() {
       setCompletedSteps({});
       setAnalysis(null);
       setStepVisuals({});
-      setRecordedVideoUrl(null);
-      setStoryboardUrl(null);
+      setRecordedVideoUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setStoryboardUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not parse manual.");
     } finally {
@@ -324,7 +338,12 @@ export function App() {
   }
 
   function captureRawFrameBase64(): string | null {
-    const src = cameraOn ? videoRef.current : uploadedPreview ? uploadedImgRef.current : null;
+    // Read live refs directly so long-lived timers (e.g. Live Copilot 1fps pump) never see stale React state.
+    const liveVideo =
+      streamRef.current && videoRef.current && videoRef.current.videoWidth > 0
+        ? videoRef.current
+        : null;
+    const src = liveVideo ?? uploadedImgRef.current;
     if (!src) return null;
     const sw = src instanceof HTMLVideoElement ? src.videoWidth : src.naturalWidth;
     const sh = src instanceof HTMLVideoElement ? src.videoHeight : src.naturalHeight;
@@ -351,7 +370,7 @@ export function App() {
       setAnalyzing(true);
       setError(null);
       try {
-        const res = await fetch("/api/vision/analyze-frame", {
+        const res = await fetch(apiUrl("/api/vision/analyze-frame"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -455,7 +474,7 @@ export function App() {
     setError(null);
     try {
       const refB64 = captureRawFrameBase64();
-      const res = await fetch("/api/visuals/generate-step", {
+      const res = await fetch(apiUrl("/api/visuals/generate-step"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -493,7 +512,7 @@ export function App() {
             percent: Math.round(((i + 0.5) / Math.max(1, missingSteps.length)) * 28),
           });
           try {
-            const res = await fetch("/api/visuals/generate-step", {
+            const res = await fetch(apiUrl("/api/visuals/generate-step"), {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -515,7 +534,7 @@ export function App() {
 
       const fetchNarrationAudio = async (text: string, lang: string): Promise<string | null> => {
         try {
-          const res = await fetch("/api/voice/speak", {
+          const res = await fetch(apiUrl("/api/voice/speak"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text, language: lang }),
