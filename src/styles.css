@@ -1255,3 +1255,7 @@ textarea {
 .evidence-note iframe { width: 100%; height: 56px; border: 0; margin-top: 0.5rem; }
 .power-gate { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.75rem 0; padding: 0.8rem 0.9rem; border-radius: 10px; font-size: 0.9rem; background: #fef2f2; color: #991b1b; cursor: pointer; }
 .power-gate input { width: 1.15rem; height: 1.15rem; margin-top: 0.1rem; flex: none; }
+
+/* The start buttons need more height than a 16:10 picture gives on a phone. */
+.viewport-wrap:has(.viewport-empty) { aspect-ratio: auto; height: auto; max-height: none; }
+.viewport-wrap .viewport-empty { position: static; height: auto; }
